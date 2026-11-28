@@ -41,7 +41,18 @@ const uploadFiles = asyncHandler(async (req, res) => {
   const created = [];
   for (const file of incoming) {
     const publicId = `${Date.now()}-${safeBaseName(file.originalname)}.pdf`;
-    const result = await uploadPdfBuffer(file.buffer, { folder, publicId });
+    let result;
+    try {
+      result = await uploadPdfBuffer(file.buffer, { folder, publicId });
+    } catch (err) {
+      // Surface Cloudinary's reason (bad cloud name/key, quota…) instead of a generic 500.
+      console.error(`[files] Cloudinary upload failed for "${file.originalname}":`, err.http_code, err.message);
+      throw new ApiError(
+        502,
+        `File storage rejected the upload${err.http_code ? ` (${err.http_code})` : ''}: ${err.message || 'unknown error'}. ` +
+          'Check the CLOUDINARY_* settings on the server.'
+      );
+    }
     created.push(
       await ProjectFile.create({
         project: req.project._id,
