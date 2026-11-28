@@ -99,7 +99,7 @@ Without the Cloudinary variables the app still runs; uploads return a clear `503
 
 | Variable | Required | Example | Notes |
 | --- | --- | --- | --- |
-| `VITE_API_URL` | **yes** | `https://trident-pm-api.onrender.com` | Backend base URL — no trailing slash, no `/api` |
+| `VITE_API_URL` | **yes** | `https://trident-pm-api.onrender.com` | Backend base URL — no trailing slash, no `/api`. Local dev: `frontend/.env` (git-ignored). Production: `frontend/.env.production` (committed, public) |
 
 ---
 
@@ -144,13 +144,12 @@ After the first deploy, open `https://<your-service>.onrender.com/health` — yo
 
 ### 4. Frontend on Netlify
 
-1. Netlify → **Add new site → Import an existing project** → pick the repo.
-2. Settings:
-   - **Base directory:** `frontend`
-   - **Build command:** `npm run build`
-   - **Publish directory:** `frontend/dist` (shown as `dist` relative to the base)
-3. **Site configuration → Environment variables** → add `VITE_API_URL` = your Render URL (e.g. `https://trident-pm-api.onrender.com`).
-4. Deploy. `netlify.toml` and `public/_redirects` handle the SPA fallback so deep links like `/projects/123` work on refresh.
+1. Check the backend URL in [`frontend/.env.production`](frontend/.env.production). It defaults to `https://trident-pm-api.onrender.com`; change it if Render gave your service a different URL, then commit and push.
+2. Netlify → **Add new site → Import an existing project** → GitHub → pick `Trident` and the branch to deploy (`main`).
+3. Leave the build settings empty. The root [`netlify.toml`](netlify.toml) already sets base `frontend`, command `npm run build`, publish `dist` and Node 20.
+4. Click **Deploy**. The SPA fallback (`netlify.toml` + `public/_redirects`) makes deep links like `/projects/123` work on refresh.
+
+To point the site at another backend without a commit, set `VITE_API_URL` under **Site configuration → Environment variables** and redeploy. Netlify's value overrides `.env.production`. The URL is baked in at build time, so any change needs a new deploy.
 
 ### 5. Connect the two
 
