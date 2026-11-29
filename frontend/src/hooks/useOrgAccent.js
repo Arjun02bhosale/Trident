@@ -1,17 +1,18 @@
 import { useEffect } from 'react';
-import { orgTheme } from '@/lib/constants';
+import { orgVars } from '@/lib/constants';
 
-/** Re-tints the whole UI (buttons, focus rings, active tabs, calendar) to an organisation's colour. */
-export function useOrgAccent(slug) {
+/**
+ * Re-tints the whole UI (buttons, focus rings, active tabs, badges, calendar) to an organisation's
+ * brand colour while you work inside it. Pass the organisation object (uses its stored theme) or a slug.
+ */
+export function useOrgAccent(orgOrSlug) {
+  const vars = orgOrSlug ? orgVars(orgOrSlug) : null;
+  const signature = vars ? Object.values(vars).join('|') : '';
   useEffect(() => {
-    if (!slug) return undefined;
+    if (!vars) return undefined;
     const root = document.documentElement;
-    const theme = orgTheme(slug);
-    root.style.setProperty('--org', theme.hsl);
-    root.style.setProperty('--org-foreground', theme.foreground);
-    return () => {
-      root.style.removeProperty('--org');
-      root.style.removeProperty('--org-foreground');
-    };
-  }, [slug]);
+    Object.entries(vars).forEach(([k, v]) => root.style.setProperty(k, v));
+    return () => Object.keys(vars).forEach((k) => root.style.removeProperty(k));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [signature]);
 }

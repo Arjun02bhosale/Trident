@@ -26,12 +26,12 @@ const ORGS = [
   { name: 'Neutrinowork', slug: 'neutrinowork' },
 ];
 
-/** The trident's three prongs rise on load: the single orchestrated motion on the page. */
-function Prongs() {
+/** The logo's three bars climb on load: the single orchestrated motion on the page. */
+function LoadBars() {
   const bars = [
-    { slug: 'rubiks-work', h: '58%', delay: 0.05 },
-    { slug: 'logica-work', h: '78%', delay: 0.18 },
-    { slug: 'neutrinowork', h: '58%', delay: 0.31 },
+    { slug: 'rubiks-work', h: '46%', delay: 0.05 },
+    { slug: 'logica-work', h: '66%', delay: 0.18 },
+    { slug: 'neutrinowork', h: '86%', delay: 0.31 },
   ];
   return (
     <div aria-hidden="true" className="pointer-events-none absolute -bottom-10 right-12 hidden h-[62%] items-end gap-5 xl:flex 2xl:right-20">
@@ -96,7 +96,7 @@ export default function LoginPage() {
             ))}
           </ul>
         </div>
-        <Prongs />
+        <LoadBars />
       </section>
 
       {/* Form */}
@@ -110,7 +110,7 @@ export default function LoginPage() {
 
         <div className="mx-auto flex w-full max-w-sm flex-1 flex-col justify-center py-12">
           <h2 className="text-3xl font-bold">Log in</h2>
-          <p className="mt-2 text-muted-foreground">Use the email and password your admin gave you.</p>
+          <p className="mt-2 text-muted-foreground">Welcome to Overload. Use the email and password for your account.</p>
 
           <form onSubmit={handleSubmit(onSubmit)} noValidate className="mt-8 space-y-5">
             {formError && (
@@ -163,7 +163,7 @@ export default function LoginPage() {
           </form>
 
           <p className="mt-8 text-sm text-muted-foreground">
-            No account yet? Ask your admin to create one and give you access to your projects.
+            No account yet? Ask an admin to send you an invitation by email.
           </p>
         </div>
       </section>

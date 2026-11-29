@@ -1,6 +1,5 @@
 import { format } from 'date-fns';
 import { ArrowUpRight, CalendarDays, Pencil, UserPlus, Video } from 'lucide-react';
-import { useAuth } from '@/context/AuthContext';
 import { useMeetings } from '@/hooks/useMeetings';
 import { formatDate, friendlyDay, relativeTime } from '@/lib/utils';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -20,7 +19,6 @@ function DetailRow({ label, children }) {
 }
 
 export function OverviewTab({ project, onEdit, onManageAccess, onGoTo }) {
-  const { isAdmin } = useAuth();
   const { data: meetings } = useMeetings(project._id);
   const next = (meetings || [])
     .filter((m) => new Date(m.endTime) >= new Date())
@@ -60,6 +58,34 @@ export function OverviewTab({ project, onEdit, onManageAccess, onGoTo }) {
             <TaskProgress stats={project.taskStats} showLegend />
           </CardContent>
         </Card>
+
+        {project.checklistStats?.total > 0 && (
+          <Card>
+            <CardHeader className="flex-row items-center justify-between">
+              <CardTitle>Checklist</CardTitle>
+              <Button variant="ghost" size="sm" onClick={() => onGoTo('checklist')}>
+                Open checklist
+                <ArrowUpRight />
+              </Button>
+            </CardHeader>
+            <CardContent>
+              <div className="flex items-baseline justify-between text-sm">
+                <span className="font-medium">
+                  {project.checklistStats.done} of {project.checklistStats.total} done
+                </span>
+                <span className="tabular-nums text-muted-foreground">
+                  {Math.round((project.checklistStats.done / project.checklistStats.total) * 100)}%
+                </span>
+              </div>
+              <div className="mt-2 h-2 overflow-hidden rounded-full bg-muted">
+                <div
+                  className="h-full rounded-full bg-org transition-[width]"
+                  style={{ width: `${(project.checklistStats.done / project.checklistStats.total) * 100}%` }}
+                />
+              </div>
+            </CardContent>
+          </Card>
+        )}
       </div>
 
       <div className="space-y-6">
@@ -89,7 +115,7 @@ export function OverviewTab({ project, onEdit, onManageAccess, onGoTo }) {
             <CardTitle>
               People <span className="font-sans text-sm font-normal text-muted-foreground">({project.assignedUsers.length})</span>
             </CardTitle>
-            {isAdmin && (
+            {onManageAccess && (
               <Button variant="ghost" size="sm" onClick={onManageAccess}>
                 <UserPlus />
                 Manage
@@ -106,12 +132,12 @@ export function OverviewTab({ project, onEdit, onManageAccess, onGoTo }) {
                       <p className="truncate text-sm font-medium">{u.name}</p>
                       <p className="truncate text-xs text-muted-foreground">{u.email}</p>
                     </div>
-                    {u.role === 'admin' && <Badge>Admin</Badge>}
+                    {project.managers?.includes(u._id) && <Badge variant="org">Project admin</Badge>}
                   </li>
                 ))}
               </ul>
             ) : (
-              <p className="text-sm text-muted-foreground">Only admins can see this project right now.</p>
+              <p className="text-sm text-muted-foreground">Only organisation admins can see this project right now.</p>
             )}
           </CardContent>
         </Card>

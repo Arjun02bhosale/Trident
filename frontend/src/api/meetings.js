@@ -1,10 +1,10 @@
 import { api } from './client';
+import { scopePath } from './scope';
 
 export const meetingsApi = {
-  list: (projectId) => api.get(`/projects/${projectId}/meetings`).then((r) => r.data.meetings),
-  create: (projectId, data) => api.post(`/projects/${projectId}/meetings`, data).then((r) => r.data.meeting),
-  update: (projectId, meetingId, data) =>
-    api.patch(`/projects/${projectId}/meetings/${meetingId}`, data).then((r) => r.data.meeting),
-  remove: (projectId, meetingId) =>
-    api.delete(`/projects/${projectId}/meetings/${meetingId}`).then((r) => r.data),
+  list: (scope) => api.get(`${scopePath(scope)}/meetings`).then((r) => r.data.meetings),
+  create: (scope, data) => api.post(`${scopePath(scope)}/meetings`, data).then((r) => r.data.meeting),
+  update: (scope, meetingId, data) =>
+    api.patch(`${scopePath(scope)}/meetings/${meetingId}`, data).then((r) => r.data.meeting),
+  remove: (scope, meetingId) => api.delete(`${scopePath(scope)}/meetings/${meetingId}`).then((r) => r.data),
 };

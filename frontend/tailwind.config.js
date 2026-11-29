@@ -27,7 +27,7 @@ export default {
         accent: { DEFAULT: token('accent'), foreground: token('accent-foreground') },
         popover: { DEFAULT: token('popover'), foreground: token('popover-foreground') },
         card: { DEFAULT: token('card'), foreground: token('card-foreground') },
-        org: { DEFAULT: token('org'), foreground: token('org-foreground') },
+        org: { DEFAULT: token('org'), foreground: token('org-foreground'), ink: token('org-ink') },
         status: {
           todo: token('status-todo'),
           progress: token('status-progress'),

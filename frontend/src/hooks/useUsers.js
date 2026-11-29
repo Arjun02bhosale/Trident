@@ -44,9 +44,9 @@ export function useDeleteUser() {
   const invalidate = useInvalidate();
   return useMutation({
     mutationFn: (id) => usersApi.remove(id),
-    onSuccess: () => {
+    onSuccess: (res) => {
       invalidate();
-      toast.success('User deleted');
+      toast.success(res?.deleted === false ? 'Removed from your organisations' : 'User deleted');
     },
     onError: (err) => toast.error(getErrorMessage(err, 'Could not delete the user')),
   });

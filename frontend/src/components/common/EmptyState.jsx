@@ -9,7 +9,7 @@ export function EmptyState({ icon: Icon, title, description, action, className }
       )}
     >
       {Icon && (
-        <span className="mb-4 inline-flex size-12 items-center justify-center rounded-2xl bg-org/10 text-org">
+        <span className="mb-4 inline-flex size-12 items-center justify-center rounded-2xl bg-org/10 text-org-ink">
           <Icon className="size-6" />
         </span>
       )}

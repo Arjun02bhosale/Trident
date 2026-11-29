@@ -57,10 +57,12 @@ function defaultsFor(meeting, slot) {
   };
 }
 
-export function MeetingFormDialog({ open, onOpenChange, meeting, slot, members = [], projectId, onDelete }) {
+export function MeetingFormDialog({ open, onOpenChange, meeting, slot, members = [], scope, projectId, onDelete }) {
   const isEdit = Boolean(meeting);
-  const createMeeting = useCreateMeeting(projectId);
-  const updateMeeting = useUpdateMeeting(projectId);
+  const target = scope || projectId;
+  const createMeeting = useCreateMeeting(target);
+  const updateMeeting = useUpdateMeeting(target);
+  const isOrg = scope?.kind === 'organisation';
 
   const {
     register,
@@ -97,7 +99,9 @@ export function MeetingFormDialog({ open, onOpenChange, meeting, slot, members =
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>{isEdit ? 'Edit meeting' : 'Schedule a meeting'}</DialogTitle>
-          <DialogDescription>Everyone on the project can see it in the calendar.</DialogDescription>
+          <DialogDescription>
+            {isOrg ? 'Visible to the admins of this organisation.' : 'Everyone on the project can see it in the calendar.'}
+          </DialogDescription>
         </DialogHeader>
 
         <form id="meeting-form" onSubmit={handleSubmit(onSubmit)} noValidate className="space-y-4">
@@ -123,7 +127,7 @@ export function MeetingFormDialog({ open, onOpenChange, meeting, slot, members =
             <Label>Attendees</Label>
             {members.length === 0 ? (
               <p className="rounded-lg border border-dashed px-3 py-3 text-sm text-muted-foreground">
-                No one has been given access to this project yet.
+                {isOrg ? 'No other admins in this organisation yet.' : 'No one has been given access to this project yet.'}
               </p>
             ) : (
               <Controller

@@ -16,7 +16,7 @@ export function useUploadFiles(projectId) {
     onSuccess: (files) => {
       qc.invalidateQueries({ queryKey: key(projectId) });
       qc.invalidateQueries({ queryKey: ['project', projectId] });
-      toast.success(files.length === 1 ? `Uploaded ${files[0].originalName}` : `Uploaded ${files.length} PDFs`);
+      toast.success(files.length === 1 ? `Uploaded ${files[0].originalName}` : `Uploaded ${files.length} files`);
     },
     onError: (err) => toast.error(getErrorMessage(err, 'Upload failed')),
   });

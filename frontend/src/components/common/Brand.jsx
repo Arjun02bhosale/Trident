@@ -1,14 +1,14 @@
 import { cn } from '@/lib/utils';
 import { orgTheme } from '@/lib/constants';
 
-/** Trident mark: three prongs, one per organisation. */
+/** Overload mark: three bars climbing like a load meter, one per organisation colour. */
 export function LogoMark({ className }) {
   return (
     <svg viewBox="0 0 32 32" aria-hidden="true" className={cn('size-8', className)}>
       <rect width="32" height="32" rx="9" className="fill-primary" />
-      <rect x="7" y="9" width="4.5" height="14" rx="2.25" className="fill-rubiks" />
-      <rect x="13.75" y="6" width="4.5" height="20" rx="2.25" className="fill-logica" />
-      <rect x="20.5" y="9" width="4.5" height="14" rx="2.25" className="fill-neutrino" />
+      <rect x="7" y="16" width="4.5" height="9" rx="2.25" className="fill-rubiks" />
+      <rect x="13.75" y="11.5" width="4.5" height="13.5" rx="2.25" className="fill-logica" />
+      <rect x="20.5" y="7" width="4.5" height="18" rx="2.25" className="fill-neutrino" />
     </svg>
   );
 }
@@ -17,7 +17,7 @@ export function Logo({ className }) {
   return (
     <div className={cn('flex items-center gap-2.5', className)}>
       <LogoMark />
-      <span className="font-display text-lg font-bold tracking-tight">Trident</span>
+      <span className="font-display text-lg font-bold tracking-tight">Overload</span>
     </div>
   );
 }

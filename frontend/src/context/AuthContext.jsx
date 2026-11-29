@@ -62,10 +62,44 @@ export function AuthProvider({ children }) {
     return me;
   }, []);
 
-  const value = useMemo(
-    () => ({ user, status, isAdmin: user?.role === 'admin', login, logout: () => logout() }),
-    [user, status, login, logout]
+  /** Starts a session from a token issued elsewhere (e.g. accepting an invitation with a new account). */
+  const setSession = useCallback(
+    (token, me) => {
+      queryClient.clear();
+      tokenStore.set(token);
+      setUser(me);
+      setStatus('authenticated');
+    },
+    [queryClient]
   );
+
+  /** Reloads the user (and their organisation roles) after memberships change. */
+  const refresh = useCallback(async () => {
+    const me = await authApi.me();
+    setUser(me);
+    queryClient.invalidateQueries();
+    return me;
+  }, [queryClient]);
+
+  const value = useMemo(() => {
+    // Roles are per organisation: { [organisationId]: 'admin' | 'user' }.
+    const roles = Object.fromEntries((user?.memberships || []).map((m) => [m.organisation._id, m.role]));
+    const orgRole = (orgId) => (orgId ? roles[orgId?._id || orgId] || null : null);
+    return {
+      user,
+      status,
+      // Admin of at least one organisation (shows the admin dashboard and Team & access).
+      isAdmin: Object.values(roles).includes('admin'),
+      memberships: user?.memberships || [],
+      orgRole,
+      isOrgAdmin: (orgId) => orgRole(orgId) === 'admin',
+      adminOrganisations: (user?.memberships || []).filter((m) => m.role === 'admin').map((m) => m.organisation),
+      login,
+      setSession,
+      refresh,
+      logout: () => logout(),
+    };
+  }, [user, status, login, setSession, refresh, logout]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
