@@ -21,8 +21,25 @@ function safeBaseName(originalName) {
 
 const populateFile = (query) => query.populate('uploadedBy', 'name email');
 
+/*
+ * The same handlers serve project files (behind requireProjectAccess) and organisation files (behind
+ * requireOrgScope). Both guards set req.scope, whose filter keeps the two sets apart:
+ * { project } for a project, { organisation, project: null } for the organisation.
+ */
+const scopeOf = (req) => {
+  if (req.scope) return req.scope;
+  // Defensive fallback for project routes mounted without a scope.
+  return { kind: 'project', filter: { project: req.project._id }, assign: { project: req.project._id, organisation: null }, touch: () => touchProject(req.project._id) };
+};
+
+const folderFor = (req) =>
+  scopeOf(req).kind === 'organisation' ? `pm-app/organisations/${req.organisation._id}` : `pm-app/projects/${req.project._id}`;
+
 const listFiles = asyncHandler(async (req, res) => {
-  const files = await populateFile(ProjectFile.find({ project: req.project._id })).sort({ createdAt: -1 });
+  const filter = { ...scopeOf(req).filter };
+  const q = String(req.query.q || '').trim().slice(0, 100);
+  if (q) filter.originalName = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+  const files = await populateFile(ProjectFile.find(filter)).sort({ createdAt: -1 });
   res.json({ files });
 });
 
@@ -40,7 +57,8 @@ const uploadFiles = asyncHandler(async (req, res) => {
 
   storage.assertConfigured();
 
-  const folder = `pm-app/projects/${req.project._id}`;
+  const scope = scopeOf(req);
+  const folder = folderFor(req);
   const created = [];
   for (const { file, originalName, extension, mimeType } of checked) {
     // Random suffix: storage keys can't be guessed, and same-named uploads never collide.
@@ -48,7 +66,7 @@ const uploadFiles = asyncHandler(async (req, res) => {
     const stored = await storage.save(file.buffer, { folder, publicId });
     created.push(
       await ProjectFile.create({
-        project: req.project._id,
+        ...scope.assign,
         originalName,
         size: file.size,
         mimeType,
@@ -59,7 +77,7 @@ const uploadFiles = asyncHandler(async (req, res) => {
     );
   }
 
-  await touchProject(req.project._id);
+  await scope.touch();
   const files = await populateFile(ProjectFile.find({ _id: { $in: created.map((f) => f._id) } })).sort({
     createdAt: -1,
   });
@@ -71,7 +89,7 @@ const uploadFiles = asyncHandler(async (req, res) => {
  * only honoured for safe media types; everything else is always sent as an attachment.
  */
 const downloadFile = asyncHandler(async (req, res) => {
-  req.scope = req.scope || { filter: { project: req.project._id } };
+  req.scope = scopeOf(req);
   const file = await findInScope(ProjectFile, req, 'fileId', 'file');
   const stream = await storage.openStream(file);
 
@@ -96,7 +114,7 @@ const downloadFile = asyncHandler(async (req, res) => {
 });
 
 const deleteFile = asyncHandler(async (req, res) => {
-  req.scope = req.scope || { filter: { project: req.project._id } };
+  req.scope = scopeOf(req);
   const file = await findInScope(ProjectFile, req, 'fileId', 'file');
 
   try {
@@ -105,7 +123,7 @@ const deleteFile = asyncHandler(async (req, res) => {
     console.warn(`[files] Could not delete stored asset ${file.publicId}:`, err.message);
   }
   await file.deleteOne();
-  await touchProject(req.project._id);
+  await req.scope.touch();
   res.json({ message: 'File deleted', id: file._id });
 });
 

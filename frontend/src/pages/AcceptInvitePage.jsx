@@ -49,7 +49,8 @@ function RegisterForm({ token, invitation, onDone }) {
   const onSubmit = async ({ name, password }) => {
     setError('');
     try {
-      const { token: jwt, user } = await invitationsApi.register(token, { name, password });
+      // Create the account only (the emailed link proves the address); accepting is the next, explicit step.
+      const { token: jwt, user } = await invitationsApi.register(token, { name, password, accept: false });
       setSession(jwt, user);
       onDone(user);
     } catch (err) {
@@ -73,8 +74,9 @@ function RegisterForm({ token, invitation, onDone }) {
         <Input id="inv-confirm" type="password" autoComplete="new-password" aria-invalid={Boolean(errors.confirm)} {...register('confirm')} />
       </Field>
       <Button type="submit" size="lg" variant="org" className="w-full" loading={isSubmitting}>
-        Create account and join
+        Create account
       </Button>
+      <p className="text-center text-xs text-muted-foreground">You’ll review and accept the invitation on the next step.</p>
     </form>
   );
 }
@@ -189,7 +191,10 @@ export default function AcceptInvitePage() {
             <h1 className="text-2xl font-bold">Join {invitation.organisation?.name}</h1>
             <p className="mt-1 text-sm text-muted-foreground">
               {invitation.invitedBy?.name || 'An admin'} invited you as {invitation.role === 'admin' ? 'an admin' : 'a member'}
-              {invitation.projects?.length ? ` with access to ${invitation.projects.map((p) => p.name).join(', ')}` : ''}.
+              {invitation.projects?.length
+                ? ` with access to ${invitation.projects.map((p) => p.name).join(', ')}${invitation.projectRole === 'admin' ? ' as a project admin' : ''}`
+                : ''}
+              .
             </p>
             <p className="mt-1 text-xs text-muted-foreground">Expires {formatDate(invitation.expiresAt, "d MMM yyyy 'at' HH:mm")}</p>
           </div>
@@ -197,6 +202,10 @@ export default function AcceptInvitePage() {
 
         {sameUser ? (
           <div className="space-y-3">
+            <p className="text-sm text-muted-foreground">
+              Signed in as <span className="font-medium text-foreground">{user.email}</span>. Accept to join {invitation.organisation?.name}
+              {invitation.projects?.length ? ' and its projects listed above' : ''}.
+            </p>
             <FormError message={acceptError} />
             <Button size="lg" variant="org" className="w-full" onClick={accept} loading={accepting}>
               <CheckCircle2 />
@@ -217,7 +226,7 @@ export default function AcceptInvitePage() {
         ) : invitation.accountExists ? (
           <LoginThenAccept invitation={invitation} onLoggedIn={accept} />
         ) : (
-          <RegisterForm token={token} invitation={invitation} onDone={finish} />
+          <RegisterForm token={token} invitation={invitation} onDone={() => {}} />
         )}
       </div>
     );

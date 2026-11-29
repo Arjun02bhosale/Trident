@@ -1,6 +1,16 @@
 import { useEffect, useState } from 'react';
 import { format } from 'date-fns';
-import { ArrowDown, ArrowUp, ArrowUpDown } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { ArrowDown, ArrowUp, ArrowUpDown, FolderKanban, FolderPlus, MoreHorizontal, Pencil, Trash2 } from 'lucide-react';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Button } from '@/components/ui/button';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { LEAD_STATUSES, LEAD_STATUS_META, TASK_PRIORITIES } from '@/lib/constants';
 import { cn, formatDate, relativeTime } from '@/lib/utils';
 import { inputClass } from '@/components/ui/input';
@@ -70,15 +80,27 @@ function SortHeader({ field, sort, onSort, children, className }) {
  * Structured lead table. Status, owner, priority, next follow-up and value are edited in place;
  * each change is saved straight away (optimistically, through the same cache the pipeline uses).
  */
-export function LeadTable({ leads, owners, sort, onSort, onUpdate, onOpen }) {
+export function LeadTable({ leads, owners, sort, onSort, onUpdate, onOpen, selected, onToggle, onToggleAll, onConvert, onDelete }) {
   const update = (lead, data, label) => onUpdate(lead, data, label);
+  const selectable = Boolean(selected && onToggle);
+  const selectedHere = selectable ? leads.filter((l) => selected.has(l._id)).length : 0;
+  const allState = selectedHere === 0 ? false : selectedHere === leads.length ? true : 'indeterminate';
 
   return (
     <div className="overflow-x-auto rounded-xl border bg-card shadow-soft">
-      <table className="w-full min-w-[1080px] text-sm">
-        <thead>
-          <tr className="border-b bg-muted/40 text-left text-xs text-muted-foreground">
-            <SortHeader field="name" sort={sort} onSort={onSort} className="pl-4">
+      <table className="w-full min-w-[1160px] text-sm">
+        <thead className="sticky top-0 z-[1]">
+          <tr className="border-b bg-muted/60 text-left text-xs text-muted-foreground backdrop-blur">
+            {selectable && (
+              <th className="w-10 py-3 pl-4 pr-1">
+                <Checkbox
+                  checked={allState}
+                  onCheckedChange={() => onToggleAll(allState !== true)}
+                  aria-label={allState === true ? 'Deselect all leads' : 'Select all leads'}
+                />
+              </th>
+            )}
+            <SortHeader field="name" sort={sort} onSort={onSort} className={selectable ? 'pl-2' : 'pl-4'}>
               Lead
             </SortHeader>
             <SortHeader field="status" sort={sort} onSort={onSort}>
@@ -99,21 +121,39 @@ export function LeadTable({ leads, owners, sort, onSort, onUpdate, onOpen }) {
             <SortHeader field="expectedCloseDate" sort={sort} onSort={onSort}>
               Expected close
             </SortHeader>
-            <SortHeader field="updatedAt" sort={sort} onSort={onSort} className="pr-4">
+            <SortHeader field="updatedAt" sort={sort} onSort={onSort}>
               Updated
             </SortHeader>
+            <th className="w-12 py-3 pr-4">
+              <span className="sr-only">Actions</span>
+            </th>
           </tr>
         </thead>
         <tbody className="divide-y">
           {leads.map((lead) => (
-            <tr key={lead._id} className="transition-colors hover:bg-muted/30">
-              <td className="max-w-[260px] py-2 pl-4 pr-3">
+            <tr
+              key={lead._id}
+              className={cn('transition-colors hover:bg-muted/30', selectable && selected.has(lead._id) && 'bg-org/[0.06] hover:bg-org/10')}
+              aria-selected={selectable ? selected.has(lead._id) : undefined}
+            >
+              {selectable && (
+                <td className="py-2 pl-4 pr-1">
+                  <Checkbox checked={selected.has(lead._id)} onCheckedChange={() => onToggle(lead._id)} aria-label={`Select ${lead.name}`} />
+                </td>
+              )}
+              <td className={cn('max-w-[260px] py-2 pr-3', selectable ? 'pl-2' : 'pl-4')}>
                 <button onClick={() => onOpen(lead)} className="focus-ring block max-w-full rounded-sm text-left">
                   <span className="block truncate font-medium hover:underline">{lead.name}</span>
                   <span className="block truncate text-xs text-muted-foreground">
                     {[lead.companyName, lead.contactPerson, lead.source].filter(Boolean).join(' · ') || '—'}
                   </span>
                 </button>
+                {lead.project?._id && (
+                  <Link to={`/projects/${lead.project._id}`} className="focus-ring mt-0.5 inline-flex max-w-full items-center gap-1 rounded-sm text-xs font-medium text-org-ink hover:underline">
+                    <FolderKanban className="size-3 shrink-0" />
+                    <span className="truncate">{lead.project.name}</span>
+                  </Link>
+                )}
               </td>
               <td className="px-3 py-2">
                 <div className="relative inline-flex items-center">
@@ -192,7 +232,37 @@ export function LeadTable({ leads, owners, sort, onSort, onUpdate, onOpen }) {
                 />
               </td>
               <td className="px-3 py-2 text-muted-foreground">{lead.expectedCloseDate ? formatDate(lead.expectedCloseDate) : '—'}</td>
-              <td className="py-2 pl-3 pr-4 text-xs text-muted-foreground">{relativeTime(lead.updatedAt)}</td>
+              <td className="px-3 py-2 text-xs text-muted-foreground">{relativeTime(lead.updatedAt)}</td>
+              <td className="py-2 pr-4 text-right">
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button variant="ghost" size="icon-sm" aria-label={`Actions for ${lead.name}`}>
+                      <MoreHorizontal />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent>
+                    <DropdownMenuItem onSelect={() => onOpen(lead)}>
+                      <Pencil />
+                      Open lead
+                    </DropdownMenuItem>
+                    {onConvert && (
+                      <DropdownMenuItem onSelect={() => onConvert(lead)}>
+                        {lead.project?._id ? <FolderKanban /> : <FolderPlus />}
+                        {lead.project?._id ? 'View / convert again…' : 'Convert to project'}
+                      </DropdownMenuItem>
+                    )}
+                    {onDelete && (
+                      <>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem destructive onSelect={() => onDelete(lead)}>
+                          <Trash2 />
+                          Delete lead
+                        </DropdownMenuItem>
+                      </>
+                    )}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </td>
             </tr>
           ))}
         </tbody>

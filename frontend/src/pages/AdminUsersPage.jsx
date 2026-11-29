@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Mail, MailPlus, MoreHorizontal, Pencil, RefreshCw, Search, Trash2, UserMinus, UserPlus, Users, XCircle } from 'lucide-react';
+import { Eye, Mail, MailPlus, MailWarning, MoreHorizontal, Pencil, RefreshCw, Search, Trash2, UserMinus, UserPlus, Users, XCircle } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { useDeleteUser, useUsers } from '@/hooks/useUsers';
 import { useInvitationsFor, useResendInvitation, useRevokeInvitation } from '@/hooks/useInvitations';
@@ -68,7 +68,51 @@ const STATUS_BADGE = {
   accepted: { variant: 'success', label: 'Accepted' },
   expired: { variant: 'outline', label: 'Expired' },
   revoked: { variant: 'destructive', label: 'Revoked' },
+  delivery_failed: { variant: 'destructive', label: 'Delivery failed' },
 };
+
+const DELIVERY_LABEL = {
+  pending: 'Not sent yet',
+  sent: 'Email delivered to the mail server',
+  failed: 'Email delivery failed',
+  not_configured: 'Email delivery isn’t configured — link shared by hand',
+};
+
+function InvitationDetails({ invitation, onClose }) {
+  const inv = invitation;
+  const row = (label, value) => (
+    <div className="grid grid-cols-[130px_1fr] gap-3 py-2 text-sm">
+      <dt className="text-muted-foreground">{label}</dt>
+      <dd className="min-w-0 break-words">{value || '—'}</dd>
+    </div>
+  );
+  return (
+    <Dialog open={Boolean(inv)} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>Invitation details</DialogTitle>
+          <DialogDescription>{inv?.email}</DialogDescription>
+        </DialogHeader>
+        {inv && (
+          <dl className="divide-y">
+            {row('Status', <Badge variant={(STATUS_BADGE[inv.effectiveStatus] || STATUS_BADGE.pending).variant}>{(STATUS_BADGE[inv.effectiveStatus] || STATUS_BADGE.pending).label}</Badge>)}
+            {row('Organisation', inv.organisation?.name)}
+            {row('Organisation role', inv.role === 'admin' ? 'Admin' : 'Member')}
+            {row('Projects', inv.projects?.length ? inv.projects.map((p) => p.name).join(', ') : 'None')}
+            {inv.projects?.length > 0 && row('Project role', inv.projectRole === 'admin' ? 'Project admin' : 'Member')}
+            {row('Invited', `${formatDate(inv.createdAt, 'd MMM yyyy, HH:mm')}${inv.invitedBy?.name ? ` by ${inv.invitedBy.name}` : ''}`)}
+            {row('Expires', formatDate(inv.expiresAt, 'd MMM yyyy, HH:mm'))}
+            {row('Email', `${DELIVERY_LABEL[inv.deliveryStatus] || '—'}${inv.sendCount ? ` · sent ${inv.sendCount}×` : ''}`)}
+            {inv.lastSentAt && row('Last sent', formatDate(inv.lastSentAt, 'd MMM yyyy, HH:mm'))}
+            {inv.deliveryError && inv.deliveryStatus !== 'sent' && row('Delivery error', inv.deliveryError)}
+            {inv.acceptedAt && row('Accepted', formatDate(inv.acceptedAt, 'd MMM yyyy, HH:mm'))}
+            {inv.revokedAt && row('Revoked', formatDate(inv.revokedAt, 'd MMM yyyy, HH:mm'))}
+          </dl>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
 
 function InvitationsTable({ orgIds, orgFilter }) {
   const { data, isLoading } = useInvitationsFor(orgIds);
@@ -76,6 +120,7 @@ function InvitationsTable({ orgIds, orgFilter }) {
   const revoke = useRevokeInvitation();
   const [revoking, setRevoking] = useState(null);
   const [linkResult, setLinkResult] = useState(null);
+  const [details, setDetails] = useState(null);
 
   const rows = data.filter((i) => orgFilter === 'all' || i.organisation?._id === orgFilter);
 
@@ -98,43 +143,60 @@ function InvitationsTable({ orgIds, orgFilter }) {
       <div className="overflow-hidden rounded-xl border bg-card shadow-soft">
         <ul className="divide-y">
           {rows.map((inv) => {
-            const status = STATUS_BADGE[inv.effectiveStatus] || STATUS_BADGE.pending;
-            const open = inv.effectiveStatus === 'pending' || inv.effectiveStatus === 'expired';
+            const status =
+              inv.effectiveStatus === 'delivery_failed' && inv.deliveryStatus === 'not_configured'
+                ? { variant: 'outline', label: 'Not emailed' }
+                : STATUS_BADGE[inv.effectiveStatus] || STATUS_BADGE.pending;
+            const open = ['pending', 'expired', 'delivery_failed'].includes(inv.effectiveStatus);
             return (
               <li key={inv._id} className="flex flex-col gap-3 px-4 py-3.5 sm:flex-row sm:items-center">
                 <div className="min-w-0 flex-1">
                   <p className="flex flex-wrap items-center gap-2 text-sm font-medium">
                     {inv.email}
-                    <Badge variant={status.variant}>{status.label}</Badge>
+                    <Badge variant={status.variant}>
+                      {inv.effectiveStatus === 'delivery_failed' && <MailWarning />}
+                      {status.label}
+                    </Badge>
                   </p>
                   <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
                     <span className="inline-flex items-center gap-1.5">
                       <OrgDot organisation={inv.organisation} />
                       {inv.organisation?.name} · {inv.role === 'admin' ? 'Admin' : 'Member'}
                     </span>
-                    {inv.projects?.length > 0 && <span>{inv.projects.map((p) => p.name).join(', ')}</span>}
+                    {inv.projects?.length > 0 && (
+                      <span>
+                        {inv.projects.map((p) => p.name).join(', ')}
+                        {inv.projectRole === 'admin' ? ' (project admin)' : ''}
+                      </span>
+                    )}
                     <span>
                       Invited {relativeTime(inv.createdAt)}
                       {inv.invitedBy?.name && ` by ${inv.invitedBy.name}`}
                     </span>
-                    {inv.effectiveStatus === 'pending' && <span>Expires {formatDate(inv.expiresAt, 'd MMM, HH:mm')}</span>}
+                    {['pending', 'delivery_failed'].includes(inv.effectiveStatus) && <span>Expires {formatDate(inv.expiresAt, 'd MMM, HH:mm')}</span>}
                     {inv.acceptedAt && <span>Accepted {formatDate(inv.acceptedAt, 'd MMM yyyy')}</span>}
                   </p>
                 </div>
-                {open && (
-                  <div className="flex shrink-0 gap-2">
+                <div className="flex shrink-0 gap-2">
+                  <Button variant="ghost" size="sm" onClick={() => setDetails(inv)}>
+                    <Eye />
+                    Details
+                  </Button>
+                  {open && (
+                    <>
                     <Button variant="outline" size="sm" onClick={() => doResend(inv)} loading={resend.isPending && resend.variables?.id === inv._id}>
                       <RefreshCw />
                       Resend
                     </Button>
-                    {inv.effectiveStatus === 'pending' && (
+                    {['pending', 'delivery_failed'].includes(inv.effectiveStatus) && (
                       <Button variant="ghost" size="sm" className="text-destructive hover:bg-destructive/10 hover:text-destructive" onClick={() => setRevoking(inv)}>
                         <XCircle />
                         Revoke
                       </Button>
                     )}
-                  </div>
-                )}
+                    </>
+                  )}
+                </div>
               </li>
             );
           })}
@@ -149,6 +211,7 @@ function InvitationsTable({ orgIds, orgFilter }) {
         loading={revoke.isPending}
         onConfirm={() => revoke.mutateAsync({ orgId: revoking.organisation._id, id: revoking._id })}
       />
+      <InvitationDetails invitation={details && (data.find((i) => i._id === details._id) || details)} onClose={() => setDetails(null)} />
       <Dialog open={Boolean(linkResult)} onOpenChange={(o) => !o && setLinkResult(null)}>
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>

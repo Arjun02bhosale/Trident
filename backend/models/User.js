@@ -10,6 +10,13 @@ const userSchema = new Schema(
     passwordHash: { type: String, required: true, select: false },
     role: { type: String, enum: ['admin', 'user'], default: 'user' },
     organisations: [{ type: Schema.Types.ObjectId, ref: 'Organisation' }],
+    // Set when the person proves they own the address (e.g. by registering through an emailed invitation link).
+    emailVerifiedAt: { type: Date, default: null },
+    // In-app notification preferences.
+    notificationPrefs: {
+      chatMentions: { type: Boolean, default: true },
+      chatMessages: { type: Boolean, default: false },
+    },
   },
   { timestamps: true }
 );

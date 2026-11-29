@@ -12,7 +12,8 @@
     "dev": "nodemon server.js",
     "seed": "node utils/seed.js",
     "migrate": "node utils/migrations.js",
-    "test": "node --test --test-concurrency=1 tests/api.test.js",
+    "test": "node --test --test-concurrency=1 tests/*.test.js",
+    "verify:email": "node scripts/verify-email-service.js",
     "seed:demo": "node utils/seedDemo.js"
   },
   "dependencies": {
@@ -29,10 +30,12 @@
     "morgan": "^1.10.0",
     "multer": "^2.0.2",
     "nodemailer": "^6.9.16",
+    "socket.io": "^4.8.1",
     "zod": "^3.24.1"
   },
   "devDependencies": {
-    "nodemon": "^3.1.9"
+    "nodemon": "^3.1.9",
+    "socket.io-client": "^4.8.1"
   },
   "nodemonConfig": {
     "ignore": [

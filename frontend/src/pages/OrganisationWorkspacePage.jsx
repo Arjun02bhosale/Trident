@@ -1,12 +1,13 @@
 import { Link, useParams, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, CalendarRange, ListTodo, Lock, NotebookPen, SearchX, Target, Video } from 'lucide-react';
+import { ArrowLeft, CalendarRange, FolderOpen, ListTodo, Lock, NotebookPen, SearchX, ShieldCheck, Target, Video } from 'lucide-react';
+import { orgTheme } from '@/lib/constants';
+import { FilesPanel } from '@/components/project-detail/FilesTab';
 import { useAuth } from '@/context/AuthContext';
 import { useOrganisationMembers, useOrganisations } from '@/hooks/useOrganisations';
 import { useOrgAccent } from '@/hooks/useOrgAccent';
 import { organisationScope } from '@/api/scope';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
 import { OrgGlyph } from '@/components/common/Brand';
 import { EmptyState } from '@/components/common/EmptyState';
@@ -16,7 +17,7 @@ import { MeetingsTab } from '@/components/project-detail/MeetingsTab';
 import { TasksTab } from '@/components/project-detail/TasksTab';
 import { LeadsPanel } from '@/components/leads/LeadsPanel';
 
-const TABS = ['notes', 'calendar', 'meetings', 'tasks', 'leads'];
+const TABS = ['notes', 'calendar', 'meetings', 'tasks', 'files', 'leads'];
 
 /**
  * Organisation-level workspace: notes, calendar, meetings, todo and the lead tracker.
@@ -56,7 +57,7 @@ export default function OrganisationWorkspacePage() {
         title={org ? 'Only admins can open this workspace' : 'Organisation not found'}
         description={
           org
-            ? `You’re a member of ${org.name}. Its notes, calendar, meetings, todo and leads are for organisation admins.`
+            ? `You’re a member of ${org.name}. Its notes, calendar, meetings, todo, files and leads are for organisation admins.`
             : 'It doesn’t exist, or you’re not a member of it.'
         }
         action={
@@ -78,24 +79,29 @@ export default function OrganisationWorkspacePage() {
         {org.name} projects
       </Link>
 
-      <header className="flex items-start gap-4">
+      <header className="flex items-center gap-4">
         <OrgGlyph organisation={org} size="lg" className="hidden sm:inline-flex" />
         <div className="min-w-0">
-          <h1 className="flex flex-wrap items-center gap-x-3 gap-y-1 text-3xl font-bold sm:text-4xl">
-            {org.name}
-            <Badge variant="org" className="font-sans">
-              Admins only
-            </Badge>
-          </h1>
-          <p className="mt-1.5 text-muted-foreground">
-            Organisation workspace — separate from project data, visible to the {admins.length || ''} admin
-            {admins.length === 1 ? '' : 's'} of {org.name}.
+          <h1 className="truncate text-3xl font-bold sm:text-4xl">{org.name}</h1>
+          <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
+            Organisation workspace
+            <span aria-hidden>·</span>
+            <span className="inline-flex items-center gap-1">
+              <ShieldCheck className="size-3.5 text-org-ink" />
+              Visible to {admins.length ? `the ${admins.length} admin${admins.length === 1 ? '' : 's'}` : 'admins'} only
+            </span>
+            {orgTheme(org).tagline && (
+              <>
+                <span aria-hidden>·</span>
+                {orgTheme(org).tagline}
+              </>
+            )}
           </p>
         </div>
       </header>
 
       <Tabs value={tab} onValueChange={goTo}>
-        <TabsList>
+        <TabsList className="-mx-4 px-4 sm:mx-0 sm:px-0">
           <TabsTrigger value="notes">
             <NotebookPen />
             Notes
@@ -112,9 +118,13 @@ export default function OrganisationWorkspacePage() {
             <ListTodo />
             Todo
           </TabsTrigger>
+          <TabsTrigger value="files">
+            <FolderOpen />
+            Files
+          </TabsTrigger>
           <TabsTrigger value="leads">
             <Target />
-            Lead tracker
+            Lead Tracker
           </TabsTrigger>
         </TabsList>
 
@@ -129,6 +139,13 @@ export default function OrganisationWorkspacePage() {
         </TabsContent>
         <TabsContent value="tasks">
           <TasksTab scope={scope} />
+        </TabsContent>
+        <TabsContent value="files">
+          <FilesPanel
+            scope={scope}
+            label={org.name}
+            emptyDescription={`Company documents, HR files, agreements and other internal documents for ${org.name}. Only its admins can see them — they don’t appear in any project.`}
+          />
         </TabsContent>
         <TabsContent value="leads">
           <LeadsPanel organisation={org} owners={admins} />

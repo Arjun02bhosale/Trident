@@ -14,6 +14,16 @@ const asyncHandler = require('../utils/asyncHandler');
 const { ensureMemberships } = require('../utils/access');
 const { projectRoleFor } = require('../middleware/auth');
 const storage = require('../utils/storage');
+const Lead = require('../models/Lead');
+const LeadActivity = require('../models/LeadActivity');
+const ChatMessage = require('../models/ChatMessage');
+const ChatReadState = require('../models/ChatReadState');
+const Notification = require('../models/Notification');
+const { audit } = require('../utils/audit');
+const realtime = require('../utils/realtime');
+
+// Lead status set when a lead is converted into a project.
+const CONVERTED_LEAD_STATUS = 'Won';
 
 const MEMBER_FIELDS = 'name email role';
 
@@ -21,7 +31,8 @@ function populateProject(query) {
   return query
     .populate('organisation', 'name slug order theme')
     .populate('assignedUsers', MEMBER_FIELDS)
-    .populate('createdBy', 'name email');
+    .populate('createdBy', 'name email')
+    .populate('lead', 'name status companyName');
 }
 
 /** { [projectId]: { total, completed, byStatus } } for the given project ids. */
@@ -111,6 +122,12 @@ const createProject = asyncHandler(async (req, res) => {
     managerIds = [],
     projectType = null,
     checklist,
+    clientContact = '',
+    clientEmail = '',
+    clientPhone = '',
+    category = '',
+    leadId,
+    allowDuplicateConversion = false,
   } = req.body;
 
   if (req.orgRole(organisation) !== 'admin') {
@@ -121,6 +138,22 @@ const createProject = asyncHandler(async (req, res) => {
 
   const members = await assertOrgMembers([...assignedUserIds, ...managerIds], organisation);
   const managers = [...new Set(managerIds.map(String))];
+
+  // Lead conversion: the lead must belong to the same organisation (an id from elsewhere is a 404).
+  let lead = null;
+  if (leadId) {
+    lead = await Lead.findOne({ _id: leadId, organisation });
+    if (!lead) throw new ApiError(404, 'Lead not found in this organisation');
+    if (lead.project && !allowDuplicateConversion) {
+      const existing = await Project.findOne({ _id: lead.project, organisation }).select('name');
+      if (existing) {
+        throw new ApiError(409, `“${lead.name}” was already converted into “${existing.name}”.`, {
+          code: 'LEAD_ALREADY_CONVERTED',
+          existingProject: { _id: existing._id, name: existing.name },
+        });
+      }
+    }
+  }
 
   // Checklist: what the dialog sent (reviewed / edited), else the template's defaults.
   let items = checklist;
@@ -139,7 +172,67 @@ const createProject = asyncHandler(async (req, res) => {
     assignedUsers: members,
     managers,
     projectType: projectType || null,
+    clientContact,
+    clientEmail,
+    clientPhone,
+    category,
+    lead: lead?._id || null,
   });
+
+  if (lead) {
+    // Claim the lead atomically (optimistic check on the `project` value read above): if someone
+    // converted it in the meantime, undo the new project instead of linking a second one.
+    const now = new Date();
+    const linked = await Lead.findOneAndUpdate(
+      { _id: lead._id, organisation, project: lead.project ?? null },
+      {
+        $set: {
+          project: project._id,
+          convertedAt: now,
+          convertedBy: req.user._id,
+          status: CONVERTED_LEAD_STATUS,
+          updatedBy: req.user._id,
+        },
+        $push: { conversions: { project: project._id, at: now, by: req.user._id } },
+      },
+      { new: true }
+    );
+    if (!linked) {
+      await project.deleteOne();
+      throw new ApiError(409, `“${lead.name}” was just converted by someone else. Refresh to see the project.`, {
+        code: 'LEAD_ALREADY_CONVERTED',
+      });
+    }
+    const history = [
+      {
+        lead: lead._id,
+        organisation,
+        type: 'converted',
+        message: `Converted into project “${project.name}”`,
+        to: String(project._id),
+        user: req.user._id,
+      },
+    ];
+    if (lead.status !== CONVERTED_LEAD_STATUS) {
+      history.push({
+        lead: lead._id,
+        organisation,
+        type: 'status',
+        field: 'status',
+        from: lead.status,
+        to: CONVERTED_LEAD_STATUS,
+        message: `Moved from ${lead.status} to ${CONVERTED_LEAD_STATUS}`,
+        user: req.user._id,
+      });
+    }
+    await LeadActivity.insertMany(history);
+    await audit(req, 'lead.convert', {
+      organisation,
+      targetType: 'Lead',
+      targetId: lead._id,
+      meta: { project: String(project._id), duplicate: Boolean(lead.project) },
+    });
+  }
 
   if (items?.length) {
     await ChecklistItem.insertMany(
@@ -214,6 +307,11 @@ const deleteProject = asyncHandler(async (req, res) => {
     CalendarEvent.deleteMany({ project: project._id }),
     ChecklistItem.deleteMany({ project: project._id }),
     ProjectFile.deleteMany({ project: project._id }),
+    ChatMessage.deleteMany({ project: project._id }),
+    ChatReadState.deleteMany({ project: project._id }),
+    Notification.deleteMany({ project: project._id }),
+    // Keep the lead's conversion history, but it no longer points at a live project.
+    Lead.updateMany({ project: project._id }, { $set: { project: null } }),
   ]);
   await project.deleteOne();
 
@@ -263,6 +361,7 @@ const unassignUser = asyncHandler(async (req, res) => {
 
   await Project.updateOne({ _id: req.project._id }, { $pull: { assignedUsers: userId, managers: userId } });
   await Task.updateMany({ project: req.project._id, assignee: userId }, { $set: { assignee: null } });
+  realtime.leaveProject(userId, String(req.project._id));
 
   const populated = await populateProject(Project.findById(req.project._id));
   res.json({ project: serialise(req, populated) });

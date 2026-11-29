@@ -19,6 +19,7 @@ const schema = z.object({
   organisation: z.string().min(1, 'Choose an organisation'),
   role: z.enum(['user', 'admin']),
   projectIds: z.array(z.string()),
+  projectRole: z.enum(['user', 'admin']),
 });
 
 /** Shows the accept link when the email couldn't be sent (no provider configured, or delivery failed). */
@@ -84,11 +85,13 @@ export function InviteDialog({ open, onOpenChange, defaultOrganisationId }) {
       organisation: defaultOrganisationId || adminOrganisations[0]?._id || '',
       role: 'user',
       projectIds: [],
+      projectRole: 'user',
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, reset, defaultOrganisationId]);
 
   const organisation = watch('organisation');
+  const selectedProjects = watch('projectIds') || [];
   const projectOptions = useMemo(
     () =>
       projects
@@ -101,7 +104,7 @@ export function InviteDialog({ open, onOpenChange, defaultOrganisationId }) {
     try {
       const res = await createInvitation.mutateAsync({
         orgId: values.organisation,
-        data: { email: values.email, role: values.role, projectIds: values.projectIds },
+        data: { email: values.email, role: values.role, projectIds: values.projectIds, projectRole: values.projectRole },
       });
       if (res.emailSent) onOpenChange(false);
       else setResult(res);
@@ -146,7 +149,7 @@ export function InviteDialog({ open, onOpenChange, defaultOrganisationId }) {
                     ))}
                   </Select>
                 </Field>
-                <Field label="Role" htmlFor="i-role">
+                <Field label="Organisation role" htmlFor="i-role">
                   <Select id="i-role" {...register('role')}>
                     <option value="user">Member</option>
                     <option value="admin">Admin</option>
@@ -169,6 +172,17 @@ export function InviteDialog({ open, onOpenChange, defaultOrganisationId }) {
                   )}
                 />
               </Field>
+              {selectedProjects.length > 0 && (
+                <Field label="Project role" htmlFor="i-prole" hint="Applies to the projects above. Project admins can manage members and the checklist.">
+                  <Select id="i-prole" {...register('projectRole')}>
+                    <option value="user">Member</option>
+                    <option value="admin">Project admin</option>
+                  </Select>
+                </Field>
+              )}
+              <p className="text-xs text-muted-foreground">
+                The email comes from Overload &lt;sale@rubikswork.com&gt;. The link expires in 48 hours and works once; nothing is granted until they accept.
+              </p>
             </form>
             <DialogFooter>
               <Button variant="outline" onClick={() => onOpenChange(false)}>

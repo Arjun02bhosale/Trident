@@ -2,7 +2,9 @@ import { useEffect, useMemo, useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { ArrowDown, ArrowUp, ListChecks, Plus, RotateCcw, X } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { AlertTriangle, ArrowDown, ArrowUp, ChevronDown, ListChecks, Plus, RotateCcw, Target, X } from 'lucide-react';
+import { Checkbox } from '@/components/ui/checkbox';
 import { useAuth } from '@/context/AuthContext';
 import { useOrganisationMembers, useOrganisations } from '@/hooks/useOrganisations';
 import { useCreateProject, useUpdateProject } from '@/hooks/useProjects';
@@ -21,7 +23,22 @@ const schema = z.object({
   description: z.string().max(5000, 'Keep the description under 5000 characters'),
   assignedUserIds: z.array(z.string()),
   projectType: z.string(),
+  clientContact: z.string().trim().max(120),
+  clientEmail: z.union([z.literal(''), z.string().trim().email('Enter a valid email address')]),
+  clientPhone: z.string().trim().max(40),
+  category: z.string().trim().max(160),
 });
+
+/** Picks the checklist template that best matches a lead's "interested service". */
+function guessTemplate(templates, service = '') {
+  const s = service.toLowerCase();
+  if (!s) return null;
+  return (
+    templates.find((t) => s.includes(t.key.toLowerCase())) ||
+    templates.find((t) => t.name.toLowerCase().split(/\s+/).some((w) => w.length > 2 && s.includes(w))) ||
+    null
+  );
+}
 
 /** Reviews / edits the checklist that the chosen project type pre-fills. */
 function ChecklistEditor({ items, onChange, onReset, templateName }) {
@@ -112,17 +129,27 @@ function ChecklistEditor({ items, onChange, onReset, templateName }) {
  * Create (organisation admins) or edit (project admins / members) a project.
  * Creating: pick a project type and its checklist template is loaded for review before saving.
  */
-export function ProjectFormDialog({ open, onOpenChange, project, defaultOrganisationId, onCreated }) {
+/**
+ * `lead` (optional): converts a CRM lead. The form is prefilled from the lead and the project is
+ * created through the same API, which links it to the lead and marks the lead as won.
+ */
+export function ProjectFormDialog({ open, onOpenChange, project, defaultOrganisationId, onCreated, lead }) {
   const { isOrgAdmin, adminOrganisations } = useAuth();
   const isEdit = Boolean(project);
   const { data: orgsData } = useOrganisations();
   // Only organisations where you're an admin can receive new (or moved) projects.
   const orgs = (orgsData || []).filter((o) => o.myRole === 'admin');
   const firstOrgId = orgs[0]?._id;
-  const createProject = useCreateProject();
+  // Conversions show their own toast (with a link to the new project).
+  const createProject = useCreateProject({ successToast: !lead });
   const updateProject = useUpdateProject();
   const { data: templates = [] } = useChecklistTemplates({ enabled: open && !isEdit });
   const [checklist, setChecklist] = useState([]);
+  const [showClient, setShowClient] = useState(false);
+  // Lead conversion: an existing project for this lead (from the lead itself or a 409 from the API).
+  const [conflict, setConflict] = useState(null);
+  const [confirmDuplicate, setConfirmDuplicate] = useState(false);
+  const isConversion = Boolean(lead) && !isEdit;
 
   const {
     register,
@@ -136,16 +163,36 @@ export function ProjectFormDialog({ open, onOpenChange, project, defaultOrganisa
 
   useEffect(() => {
     if (!open) return;
+    const leadOrg = lead?.organisation?._id || lead?.organisation;
     reset({
-      name: project?.name ?? '',
-      clientName: project?.clientName ?? '',
-      organisation: project?.organisation?._id ?? defaultOrganisationId ?? firstOrgId ?? '',
-      description: project?.description ?? '',
+      name: project?.name ?? lead?.name ?? '',
+      clientName: project?.clientName ?? (lead ? lead.companyName || lead.contactPerson || lead.name : ''),
+      organisation: project?.organisation?._id ?? leadOrg ?? defaultOrganisationId ?? firstOrgId ?? '',
+      description: project?.description ?? lead?.description ?? '',
       assignedUserIds: [],
       projectType: '',
+      clientContact: project?.clientContact ?? lead?.contactPerson ?? '',
+      clientEmail: project?.clientEmail ?? lead?.email ?? '',
+      clientPhone: project?.clientPhone ?? lead?.phone ?? '',
+      category: project?.category ?? lead?.interestedService ?? '',
     });
     setChecklist([]);
-  }, [open, project, defaultOrganisationId, firstOrgId, reset]);
+    setShowClient(Boolean(lead || project?.clientContact || project?.clientEmail || project?.clientPhone || project?.category));
+    setConflict(lead?.project ? { _id: lead.project._id || lead.project, name: lead.project.name || 'a project' } : null);
+    setConfirmDuplicate(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, project, defaultOrganisationId, firstOrgId, reset, lead?._id]);
+
+  // Conversion: preselect the project type that matches the lead's interested service.
+  useEffect(() => {
+    if (!open || !isConversion || !templates.length) return;
+    const t = guessTemplate(templates, lead.interestedService);
+    if (t) {
+      setValue('projectType', t.key);
+      setChecklist(t.items);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, isConversion, templates.length, lead?._id]);
 
   const organisation = watch('organisation');
   const projectType = watch('projectType');
@@ -171,36 +218,78 @@ export function ProjectFormDialog({ open, onOpenChange, project, defaultOrganisa
   };
 
   const onSubmit = async (values) => {
+    const client = {
+      clientContact: values.clientContact,
+      clientEmail: values.clientEmail,
+      clientPhone: values.clientPhone,
+      category: values.category,
+    };
     try {
       if (isEdit) {
-        const data = { name: values.name, clientName: values.clientName, description: values.description };
+        const data = { name: values.name, clientName: values.clientName, description: values.description, ...client };
         if (canMove && values.organisation !== project.organisation?._id) data.organisation = values.organisation;
         await updateProject.mutateAsync({ id: project._id, data });
       } else {
-        const { projectType: type, ...rest } = values;
+        const { projectType: type, clientContact, clientEmail, clientPhone, category, ...rest } = values;
         const created = await createProject.mutateAsync({
           ...rest,
+          ...client,
           ...(type ? { projectType: type, checklist } : checklist.length ? { checklist } : {}),
+          ...(isConversion && { leadId: lead._id, allowDuplicateConversion: Boolean(conflict && confirmDuplicate) }),
         });
         onCreated?.(created);
       }
       onOpenChange(false);
-    } catch {
-      /* toast shown by the mutation */
+    } catch (err) {
+      // Someone converted the lead in the meantime: show the existing project and ask for confirmation.
+      const details = err?.response?.data?.error?.details;
+      if (isConversion && details?.code === 'LEAD_ALREADY_CONVERTED') {
+        setConflict(details.existingProject || { _id: null, name: 'another project' });
+        setConfirmDuplicate(false);
+      }
     }
   };
+  const blocked = isConversion && conflict && !confirmDuplicate;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-2xl">
         <DialogHeader>
-          <DialogTitle>{isEdit ? 'Edit project' : 'Create project'}</DialogTitle>
+          <DialogTitle className="flex items-center gap-2">
+            {isConversion && <Target className="size-5 text-org-ink" />}
+            {isEdit ? 'Edit project' : isConversion ? 'Convert lead to project' : 'Create project'}
+          </DialogTitle>
           <DialogDescription>
             {isEdit
               ? 'Changes are visible to everyone on the project.'
-              : 'Pick a project type to start from its checklist, then review it before creating.'}
+              : isConversion
+                ? `Prefilled from “${lead.name}”. Review the details, pick a project type and the team, then create. The lead is marked Won and linked to the project.`
+                : 'Pick a project type to start from its checklist, then review it before creating.'}
           </DialogDescription>
         </DialogHeader>
+
+        {isConversion && conflict && (
+          <div className="flex gap-3 rounded-lg border border-status-pending/40 bg-status-pending/10 p-3 text-sm">
+            <AlertTriangle className="mt-0.5 size-5 shrink-0 text-status-pending" />
+            <div className="space-y-2">
+              <p>
+                This lead was already converted into{' '}
+                {conflict._id ? (
+                  <Link to={`/projects/${conflict._id}`} className="font-medium text-org-ink underline-offset-4 hover:underline" onClick={() => onOpenChange(false)}>
+                    {conflict.name}
+                  </Link>
+                ) : (
+                  <span className="font-medium">{conflict.name}</span>
+                )}
+                . Open that project, or confirm to create another one.
+              </p>
+              <label className="flex cursor-pointer items-center gap-2">
+                <Checkbox checked={confirmDuplicate} onCheckedChange={(v) => setConfirmDuplicate(Boolean(v))} />
+                <span>Yes, create a second project for this lead</span>
+              </label>
+            </div>
+          </div>
+        )}
 
         <form id="project-form" onSubmit={handleSubmit(onSubmit)} noValidate className="scrollbar-thin max-h-[68dvh] space-y-4 overflow-y-auto px-0.5">
           <div className="grid gap-4 sm:grid-cols-2">
@@ -213,9 +302,9 @@ export function ProjectFormDialog({ open, onOpenChange, project, defaultOrganisa
           </div>
 
           {(!isEdit || canMove) && (
-            <Field label="Organisation" htmlFor="p-org" error={errors.organisation?.message} required>
+            <Field label="Organisation" htmlFor="p-org" error={errors.organisation?.message} required hint={isConversion ? 'A lead becomes a project in its own organisation.' : undefined}>
               <Select id="p-org" {...register('organisation')}>
-                {orgs.map((o) => (
+                {orgs.filter((o) => !isConversion || o._id === (lead.organisation?._id || lead.organisation)).map((o) => (
                   <option key={o._id} value={o._id}>
                     {o.name}
                   </option>
@@ -232,6 +321,34 @@ export function ProjectFormDialog({ open, onOpenChange, project, defaultOrganisa
               {...register('description')}
             />
           </Field>
+
+          <div className="rounded-lg border">
+            <button
+              type="button"
+              onClick={() => setShowClient((v) => !v)}
+              aria-expanded={showClient}
+              className="focus-ring flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-left text-sm font-medium"
+            >
+              Client details <span className="ml-1 font-normal text-muted-foreground">(optional)</span>
+              <ChevronDown className={`ml-auto size-4 transition-transform ${showClient ? 'rotate-180' : ''}`} />
+            </button>
+            {showClient && (
+              <div className="grid gap-4 border-t p-3 sm:grid-cols-2">
+                <Field label="Client contact" htmlFor="p-contact">
+                  <Input id="p-contact" {...register('clientContact')} />
+                </Field>
+                <Field label="Client email" htmlFor="p-cemail" error={errors.clientEmail?.message}>
+                  <Input id="p-cemail" type="email" aria-invalid={Boolean(errors.clientEmail)} {...register('clientEmail')} />
+                </Field>
+                <Field label="Client phone" htmlFor="p-cphone">
+                  <Input id="p-cphone" type="tel" {...register('clientPhone')} />
+                </Field>
+                <Field label="Project category" htmlFor="p-cat">
+                  <Input id="p-cat" placeholder="e.g. Website, ERP" {...register('category')} />
+                </Field>
+              </div>
+            )}
+          </div>
 
           {!isEdit && (
             <>
@@ -283,8 +400,8 @@ export function ProjectFormDialog({ open, onOpenChange, project, defaultOrganisa
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
-          <Button type="submit" form="project-form" variant="org" loading={isSubmitting}>
-            {isEdit ? 'Save changes' : 'Create project'}
+          <Button type="submit" form="project-form" variant="org" loading={isSubmitting} disabled={blocked}>
+            {isEdit ? 'Save changes' : isConversion ? (conflict ? 'Create another project' : 'Convert to project') : 'Create project'}
           </Button>
         </DialogFooter>
       </DialogContent>

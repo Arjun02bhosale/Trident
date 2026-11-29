@@ -7,6 +7,7 @@ import {
   LayoutDashboard,
   ListTodo,
   Lock,
+  MessagesSquare,
   MoreHorizontal,
   NotebookPen,
   Pencil,
@@ -42,8 +43,10 @@ import { NotesPanel } from '@/components/workspace/NotesPanel';
 import { CalendarPanel } from '@/components/workspace/CalendarPanel';
 import { Badge } from '@/components/ui/badge';
 import { projectScope } from '@/api/scope';
+import { ChatPanel } from '@/components/chat/ChatPanel';
+import { useChatUnread } from '@/hooks/useNotifications';
 
-const TABS = ['overview', 'tasks', 'checklist', 'notes', 'calendar', 'meetings', 'files'];
+const TABS = ['overview', 'tasks', 'checklist', 'notes', 'calendar', 'meetings', 'files', 'chat'];
 
 function DetailSkeleton() {
   return (
@@ -73,6 +76,7 @@ export default function ProjectDetailPage() {
   const tab = TABS.includes(params.get('tab')) ? params.get('tab') : 'overview';
 
   const { data: project, isLoading, error } = useProject(id);
+  const { data: chatUnread } = useChatUnread();
   useOrgAccent(project?.organisation);
 
   const actions = useProjectActions({
@@ -210,6 +214,15 @@ export default function ProjectDetailPage() {
             Files
             <Count n={counts.files} />
           </TabsTrigger>
+          <TabsTrigger value="chat">
+            <MessagesSquare />
+            Chat
+            {tab !== 'chat' && chatUnread?.[project._id] ? (
+              <span className="rounded-full bg-org px-1.5 py-px text-[11px] font-semibold tabular-nums text-org-foreground" aria-label={`${chatUnread[project._id]} unread`}>
+                {chatUnread[project._id]}
+              </span>
+            ) : null}
+          </TabsTrigger>
         </TabsList>
 
         <TabsContent value="overview">
@@ -238,6 +251,7 @@ export default function ProjectDetailPage() {
         <TabsContent value="files">
           <FilesTab project={project} />
         </TabsContent>
+        <TabsContent value="chat">{tab === 'chat' && <ChatPanel project={project} />}</TabsContent>
       </Tabs>
 
       {actions.dialogs}

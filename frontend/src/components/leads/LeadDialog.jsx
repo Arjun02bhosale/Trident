@@ -3,7 +3,8 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { format } from 'date-fns';
-import { ArrowRight, MessageSquarePlus, Pencil, Sparkles, Trash2 } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { ArrowRight, FolderKanban, FolderPlus, MessageSquarePlus, Pencil, Sparkles, Trash2 } from 'lucide-react';
 import { useAddLeadNote, useCreateLead, useLead, useUpdateLead } from '@/hooks/useLeads';
 import { LEAD_SOURCES, LEAD_STATUSES, LEAD_STATUS_META, TASK_PRIORITIES } from '@/lib/constants';
 import { formatDate, relativeTime } from '@/lib/utils';
@@ -63,7 +64,7 @@ const FIELD_LABELS = {
 };
 
 function describe(a, owners) {
-  if (a.type === 'created') return a.message || 'Lead created';
+  if (a.type === 'created' || a.type === 'imported' || a.type === 'converted') return a.message || 'Lead created';
   if (a.type === 'status')
     return (
       <span className="inline-flex flex-wrap items-center gap-1">
@@ -146,7 +147,7 @@ function Activity({ orgId, leadId, owners }) {
 }
 
 /** Create a lead, or view / edit one with its history and notes. */
-export function LeadDialog({ open, onOpenChange, organisation, lead, defaultStatus, owners = [], onDelete }) {
+export function LeadDialog({ open, onOpenChange, organisation, lead, defaultStatus, owners = [], onDelete, onConvert }) {
   const isEdit = Boolean(lead);
   const orgId = organisation._id;
   const create = useCreateLead(orgId);
@@ -272,6 +273,17 @@ export function LeadDialog({ open, onOpenChange, organisation, lead, defaultStat
           </DialogDescription>
         </DialogHeader>
 
+        {isEdit && lead.project?._id && (
+          <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-org/5 px-3 py-2 text-sm">
+            <FolderKanban className="size-4 text-org-ink" />
+            Converted into
+            <Link to={`/projects/${lead.project._id}`} className="font-medium text-org-ink underline-offset-4 hover:underline" onClick={() => onOpenChange(false)}>
+              {lead.project.name}
+            </Link>
+            {lead.convertedAt && <span className="text-muted-foreground">· {formatDate(lead.convertedAt, 'd MMM yyyy')}</span>}
+          </div>
+        )}
+
         {isEdit ? (
           <div className="grid max-h-[70dvh] gap-6 overflow-hidden lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
             <div className="scrollbar-thin overflow-y-auto px-0.5">{form}</div>
@@ -299,6 +311,12 @@ export function LeadDialog({ open, onOpenChange, organisation, lead, defaultStat
             <Button variant="outline" onClick={() => onOpenChange(false)}>
               {isEdit ? 'Close' : 'Cancel'}
             </Button>
+            {isEdit && onConvert && (
+              <Button variant="outline" onClick={() => onConvert(lead)}>
+                <FolderPlus />
+                {lead.project?._id ? 'Convert again' : 'Convert to project'}
+              </Button>
+            )}
             <Button type="submit" form="lead-form" variant="org" loading={isSubmitting} disabled={isEdit && !isDirty}>
               {isEdit ? 'Save changes' : 'Add lead'}
             </Button>

@@ -30,13 +30,13 @@ function useInvalidateProjects() {
   };
 }
 
-export function useCreateProject() {
+export function useCreateProject({ successToast = true } = {}) {
   const invalidate = useInvalidateProjects();
   return useMutation({
     mutationFn: projectsApi.create,
     onSuccess: (project) => {
       invalidate();
-      toast.success(`Created “${project.name}”`);
+      if (successToast) toast.success(`Created “${project.name}”`);
     },
     onError: onError('Could not create the project'),
   });

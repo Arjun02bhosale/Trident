@@ -13,6 +13,8 @@ const invitationSchema = new Schema(
     organisation: { type: Schema.Types.ObjectId, ref: 'Organisation', required: true, index: true },
     role: { type: String, enum: ['admin', 'user'], default: 'user' },
     projects: [{ type: Schema.Types.ObjectId, ref: 'Project' }],
+    // Role on the invited projects: 'user' (member) or 'admin' (project manager).
+    projectRole: { type: String, enum: ['admin', 'user'], default: 'user' },
     tokenHash: { type: String, required: true, unique: true, select: false },
     status: { type: String, enum: INVITATION_STATUSES, default: 'pending' },
     expiresAt: { type: Date, required: true },
@@ -22,12 +24,19 @@ const invitationSchema = new Schema(
     revokedAt: { type: Date, default: null },
     lastSentAt: { type: Date, default: null },
     sendCount: { type: Number, default: 0 },
+    // Result of the last email delivery attempt. 'failed' / 'not_configured' leave the invitation pending
+    // (retryable with Resend); the membership is never activated until the invitee accepts.
+    deliveryStatus: { type: String, enum: ['pending', 'sent', 'failed', 'not_configured'], default: 'pending' },
+    deliveryProvider: { type: String, default: null },
+    deliveryError: { type: String, default: null, maxlength: 300 },
+    lastDeliveryAttemptAt: { type: Date, default: null },
   },
   { timestamps: true }
 );
 
 invitationSchema.virtual('effectiveStatus').get(function effectiveStatus() {
   if (this.status === 'pending' && this.expiresAt <= new Date()) return 'expired';
+  if (this.status === 'pending' && ['failed', 'not_configured'].includes(this.deliveryStatus)) return 'delivery_failed';
   return this.status;
 });
 

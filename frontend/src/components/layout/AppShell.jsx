@@ -4,12 +4,23 @@ import { Dialog, DialogTitle, SheetContent } from '@/components/ui/dialog';
 import { SidebarContent } from './Sidebar';
 import { Topbar } from './Topbar';
 import { ProjectGridSkeleton } from '@/components/common/Loaders';
+import { useAuth } from '@/context/AuthContext';
+import { connectRealtime, disconnectRealtime } from '@/lib/realtime';
 
 export function AppShell() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const location = useLocation();
 
+  const { user } = useAuth();
+
   useEffect(() => setMobileOpen(false), [location.pathname, location.search]);
+
+  // One real-time connection (chat + notifications) for the signed-in session.
+  useEffect(() => {
+    if (!user?._id) return undefined;
+    connectRealtime();
+    return () => disconnectRealtime();
+  }, [user?._id]);
 
   return (
     <div className="min-h-dvh lg:pl-[264px]">

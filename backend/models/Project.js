@@ -14,6 +14,13 @@ const projectSchema = new Schema(
     managers: [{ type: Schema.Types.ObjectId, ref: 'User' }],
     // Key of the checklist template the project was created from (e.g. "website", "erp").
     projectType: { type: String, default: null, trim: true, maxlength: 60 },
+    // Optional client details and category (filled when a project is created from a lead).
+    clientContact: { type: String, default: '', trim: true, maxlength: 120 },
+    clientEmail: { type: String, default: '', trim: true, lowercase: true, maxlength: 200 },
+    clientPhone: { type: String, default: '', trim: true, maxlength: 40 },
+    category: { type: String, default: '', trim: true, maxlength: 160 },
+    // CRM lead this project was converted from, if any.
+    lead: { type: Schema.Types.ObjectId, ref: 'Lead', default: null, index: true },
   },
   // timestamps: createdAt is set automatically and is immutable; updatedAt tracks activity.
   { timestamps: true }

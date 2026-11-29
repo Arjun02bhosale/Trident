@@ -18,6 +18,7 @@ const mongoose = require('mongoose');
 const app = require('../app');
 const { seedOrganisations, seedAdmin, seedChecklistTemplates } = require('../utils/seed');
 const { runMigrations } = require('../utils/migrations');
+const { attachRealtime, closeRealtime } = require('../utils/realtime');
 
 let server;
 let base;
@@ -32,10 +33,14 @@ async function start() {
   await new Promise((resolve) => {
     server = app.listen(0, resolve);
   });
+  attachRealtime(server);
   base = `http://127.0.0.1:${server.address().port}/api`;
 }
 
+const origin = () => base.replace(/\/api$/, '');
+
 async function stop() {
+  closeRealtime();
   await new Promise((resolve) => server.close(resolve));
   await mongoose.connection.db.dropDatabase();
   await mongoose.disconnect();
@@ -64,4 +69,4 @@ async function login(email, password) {
   return res.body.token;
 }
 
-module.exports = { start, stop, call, login };
+module.exports = { start, stop, call, login, origin };

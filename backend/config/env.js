@@ -29,9 +29,19 @@ const env = {
   uploadMaxMb: Math.min(Math.max(Number(process.env.UPLOAD_MAX_MB) || 10, 1), 100),
   // Public URL of the frontend, used in invitation links. Defaults to the first CLIENT_URL.
   appUrl: (process.env.APP_URL || '').trim().replace(/\/$/, ''),
-  inviteExpiryDays: Math.min(Math.max(Number(process.env.INVITE_EXPIRY_DAYS) || 7, 1), 30),
+  // Invitation lifetime in hours (default 48). INVITE_EXPIRY_DAYS is no longer used.
+  inviteExpiryHours: Math.min(Math.max(Number(process.env.INVITE_EXPIRY_HOURS) || 48, 1), 720),
   email: {
+    // 'netlify' | 'resend' | 'smtp' | 'none'. Empty = pick automatically (netlify → resend → smtp → none).
+    provider: (process.env.EMAIL_PROVIDER || '').trim().toLowerCase(),
     from: process.env.EMAIL_FROM || 'Overload <onboarding@resend.dev>',
+    // Netlify Function that relays invitation emails through GoDaddy Titan SMTP (Render's free tier
+    // blocks outbound SMTP). Requests are signed with the shared secret (HMAC-SHA256).
+    invitationService: {
+      url: (process.env.INVITATION_SERVICE_URL || '').trim(),
+      secret: process.env.INVITATION_SERVICE_SECRET || '',
+      timeoutMs: Math.min(Math.max(Number(process.env.INVITATION_SERVICE_TIMEOUT_MS) || 20000, 2000), 60000),
+    },
     resendApiKey: process.env.RESEND_API_KEY || '',
     smtp: {
       host: process.env.SMTP_HOST || '',
@@ -49,6 +59,7 @@ const env = {
 };
 
 env.isProduction = env.nodeEnv === 'production';
+env.inviteExpiryMs = env.inviteExpiryHours * 60 * 60 * 1000;
 if (!env.appUrl) env.appUrl = env.clientUrls[0];
 
 module.exports = env;

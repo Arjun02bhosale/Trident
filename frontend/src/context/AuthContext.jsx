@@ -13,24 +13,38 @@ export function AuthProvider({ children }) {
   const userRef = useRef(null);
   userRef.current = user;
 
-  // Restore the session from a stored token.
+  // Restore the session from a stored token. Only an invalid/expired token (401) ends the session;
+  // if the API is asleep or unreachable we keep the token and try again once it answers
+  // (ServerWakeBanner fires `server:healthy`), instead of sending people back to the login page.
   useEffect(() => {
-    if (!tokenStore.get()) return;
+    if (!tokenStore.get()) return undefined;
     let cancelled = false;
-    authApi
-      .me()
-      .then((me) => {
-        if (cancelled) return;
-        setUser(me);
-        setStatus('authenticated');
-      })
-      .catch(() => {
-        if (cancelled) return;
-        tokenStore.clear();
-        setStatus('unauthenticated');
-      });
+    let done = false;
+    const restore = () => {
+      if (done || !tokenStore.get()) return;
+      authApi
+        .me()
+        .then((me) => {
+          if (cancelled) return;
+          done = true;
+          setUser(me);
+          setStatus('authenticated');
+        })
+        .catch((err) => {
+          if (cancelled) return;
+          if (err?.response?.status === 401) {
+            done = true;
+            tokenStore.clear();
+            setStatus('unauthenticated');
+          }
+          // Otherwise stay in "loading" and wait for the server.
+        });
+    };
+    restore();
+    window.addEventListener('server:healthy', restore);
     return () => {
       cancelled = true;
+      window.removeEventListener('server:healthy', restore);
     };
   }, []);
 
