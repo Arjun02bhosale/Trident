@@ -8,8 +8,9 @@ Overload (formerly Trident) runs projects, organisation workspaces and sales lea
 
 ```
 /
-├── backend/    Node + Express REST API, MongoDB (Mongoose), Cloudinary for files, Resend/SMTP for email
+├── backend/    Node + Express REST API + Socket.IO (chat), MongoDB (Mongoose), Cloudinary for files
 ├── frontend/   React (Vite), Tailwind + shadcn-style Radix UI, TanStack Query
+│   └── netlify/functions/send-invitation.mjs   invitation emails via GoDaddy Titan SMTP
 └── render.yaml Render Blueprint for the API
 ```
 
@@ -28,7 +29,9 @@ The GitHub repository and internal identifiers (Render service `trident-pm-api`,
 | Auth | JWT bearer tokens, bcrypt (bcryptjs, 12 rounds), per-organisation memberships |
 | Security | helmet, CORS allow-list (`CLIENT_URL`), express-rate-limit (global, login, invitation links) |
 | Files | multer (memory) → Cloudinary `raw` + `authenticated`. Any type except executables/scripts, content-sniffed, 10 MB default |
-| Email | Resend HTTP API (works on Render free tier) or any SMTP server via nodemailer |
+| Email | Invitations: signed request from the API → Netlify Function → GoDaddy Titan SMTP (`sale@rubikswork.com`). Render free blocks SMTP, so the API never talks SMTP in production. Resend / direct SMTP remain as optional fallbacks |
+| Real-time | Socket.IO on the same Render service (project chat, notifications); JWT-authenticated, polling fallback in the UI |
+| Spreadsheets | SheetJS (`xlsx` 0.20.3 from the official SheetJS CDN — the npm `xlsx` package is unmaintained), loaded on demand |
 | Hosting | Frontend on Netlify, API on Render, DB on MongoDB Atlas |
 
 ### Design
@@ -48,9 +51,14 @@ Each organisation has its own brand colour, stored on the organisation (`organis
 | **Calendar** | Month / week / day / agenda. Events with participants, plus meetings and todo due dates overlaid. |
 | **Meetings** | Schedule, edit, cancel; attendees from authorised members; links with a Join button; upcoming and previous lists. |
 | **Project checklists** | Pick a project type (Website, ERP…) when creating a project; its template loads for review/editing; items are saved per project and track who completed them and when. New types = new template entry. |
-| **Lead tracker** | Per organisation, admins only. Pipeline (drag between New → Contacted → Meeting Scheduled → Proposal Sent → Negotiation → Won/Lost) and table view with inline status, owner, priority, value and follow-up editing. Search, filters, sorting, history and notes per lead. |
-| **Files** | Documents, spreadsheets, slides, images, video, audio, archives. Executables and scripts are refused by extension *and* content; known formats must match their magic bytes. Downloads and previews go through an access-checked endpoint. |
-| **Invitations** | Admins invite by email to an organisation (+ optional projects) with a role. Token links (hashed in the DB, single-use, 7-day expiry); new people register, existing accounts log in and accept. Resend / revoke from Team & access. |
+| **Lead tracker** | Per organisation, admins only. Pipeline (drag between New → Contacted → Meeting Scheduled → Proposal Sent → Negotiation → Won/Lost) and table view with inline status, owner, priority, value and follow-up editing. Search, filters (status, owner, priority, follow-up date), sorting, history and notes per lead. |
+| **Lead import / export** | **Actions → Import from Excel / CSV** (.xlsx, .xls, .csv, ≤ 2000 rows): column mapping (auto-detected), server-side validation of every row (required name, email, dates, numbers, status, priority, owner must be an org admin), duplicate detection (same email, or same name + company, in the tracker or earlier in the file), preview, confirm, summary and downloadable error report. **Export**: current (filtered/searched) view, selected leads, or all leads to a formatted .xlsx. |
+| **Bulk delete** | Checkbox per row + select all in the table view, selection toolbar, confirmation. The API checks every id belongs to the organisation and deletes nothing if one doesn't. |
+| **Convert to project** | From the lead dialog or a row's menu. Opens the normal Create Project dialog prefilled from the lead (name, client, contact, email, phone, category, description) with the matching checklist type preselected. The project is created by `POST /projects` with `leadId`; the lead is marked **Won**, linked to the project and the conversion is logged. A second conversion needs explicit confirmation. |
+| **Project chat** | A group chat per project (Chat tab): live delivery over WebSockets, history with “load earlier”, @mentions limited to project members (structured, notified), typing indicator, unread badge, retry for failed sends, reconnect + polling fallback. |
+| **Notifications** | Bell in the top bar: @mentions (and, if someone opts in, every chat message). Preferences per person. No email per chat message. |
+| **Files** | Documents, spreadsheets, slides, images, video, audio, archives. Executables and scripts are refused by extension *and* content; known formats must match their magic bytes. Downloads and previews go through an access-checked endpoint. Available in projects (members) **and** in each organisation workspace (org admins) — the two sets are stored separately and never mix. |
+| **Invitations** | Admins invite by email to an organisation (+ optional projects, with a project role). Token links (hashed in the DB, single-use, **48-hour** expiry). New people create an account (the emailed link verifies their address) and then accept explicitly; existing accounts log in as the invited address and accept. Statuses: pending, accepted, expired, revoked, delivery failed. Resend / revoke / details from Team & access. Rate-limited and audit-logged. |
 
 ---
 
@@ -101,7 +109,7 @@ The server runs the same steps on every start. `npm run migrate` runs only the m
 
 ```bash
 cd backend
-npm test          # 30 end-to-end API tests against a throwaway `overload_test` database (local MongoDB)
+npm test          # 40 end-to-end API tests (incl. chat over WebSockets and the Netlify mail function) against a throwaway `overload_test` database (local MongoDB)
 ```
 
 ---
@@ -122,10 +130,12 @@ npm test          # 30 end-to-end API tests against a throwaway `overload_test` 
 | `FILE_STORAGE` | no | `cloudinary` | `local` = development only (Render's disk is wiped on deploy) |
 | `UPLOAD_MAX_MB` | no | `10` | Max size per file (1–100). Cloudinary free plan: 10 MB for raw files |
 | `APP_URL` | **yes in prod** | `https://your-site.netlify.app` | Frontend URL used in invitation links. Defaults to the first `CLIENT_URL` |
-| `INVITE_EXPIRY_DAYS` | no | `7` | Invitation lifetime (1–30) |
-| `EMAIL_FROM` | for email | `Overload <invites@yourdomain.com>` | Sender. With Resend, the domain must be verified |
-| `RESEND_API_KEY` | for email | `re_...` | Resend API key (recommended on Render) |
-| `SMTP_HOST` / `SMTP_PORT` / `SMTP_SECURE` / `SMTP_USER` / `SMTP_PASS` | alternative | | Any SMTP server. Render's free tier blocks SMTP ports — use Resend there |
+| `INVITE_EXPIRY_HOURS` | no | `48` | Invitation lifetime in hours (1–720). Replaces `INVITE_EXPIRY_DAYS`, which is no longer read |
+| `EMAIL_PROVIDER` | no | `netlify` | `netlify`, `resend`, `smtp` or `none`. Empty = automatic (netlify → resend → smtp → none) |
+| `INVITATION_SERVICE_URL` | for email | `https://<site>.netlify.app/.netlify/functions/send-invitation` | The Netlify invitation function |
+| `INVITATION_SERVICE_SECRET` | for email | 48+ random chars | Shared with the Netlify function; signs every request (HMAC-SHA256). Same value on both sides |
+| `INVITATION_SERVICE_TIMEOUT_MS` | no | `20000` | How long the API waits for the function |
+| `EMAIL_FROM` / `RESEND_API_KEY` / `SMTP_*` | optional fallback | | Only used if you pick `resend` / `smtp`. Render's free tier blocks SMTP ports, so don't use `smtp` there |
 | `ADMIN_NAME` / `ADMIN_EMAIL` / `ADMIN_PASSWORD` | for seeding | | Default admin (admin of every organisation) |
 
 Without Cloudinary the app still runs; uploads return a clear `503`. Without an email provider, invitations still work: the admin sees the link and shares it by hand.
@@ -135,6 +145,24 @@ Without Cloudinary the app still runs; uploads return a clear `503`. Without an 
 | Variable | Required | Example | Notes |
 | --- | --- | --- | --- |
 | `VITE_API_URL` | **yes** | `https://trident-pm-api.onrender.com` | Backend base URL — no trailing slash, no `/api`. Local dev: `frontend/.env` (git-ignored). Production: `frontend/.env.production` (committed, public) |
+
+### Netlify Function (`frontend/netlify/functions/send-invitation.mjs`)
+
+Set these in **Netlify → Site configuration → Environment variables**, with scope **Functions** only (never as `VITE_*`, never in a committed file):
+
+| Variable | Value |
+| --- | --- |
+| `INVITATION_SERVICE_SECRET` | the same random value as on Render |
+| `TITAN_SMTP_HOST` | `smtpout.secureserver.net` |
+| `TITAN_SMTP_PORT` | `465` |
+| `TITAN_SMTP_SECURE` | `true` |
+| `TITAN_SMTP_USER` | `sale@rubikswork.com` |
+| `TITAN_SMTP_PASSWORD` | the mailbox password (mark as secret) |
+| `MAIL_FROM` | `Overload <sale@rubikswork.com>` |
+| `INVITATION_ALLOWED_ORIGINS` | optional; defaults to the site URL. Accept links must point to one of these origins |
+| `INVITATION_DIAGNOSTICS_ENABLED` / `INVITATION_DIAGNOSTIC_RECIPIENTS` | only while verifying SMTP (see below), then remove |
+
+The function only accepts POSTs signed by the API (HMAC-SHA256 over `timestamp.body`, ±5 minutes), renders the fixed invitation template itself and refuses links that don't point at the Overload site, so it can't be used to send arbitrary email even with a valid signature. It never returns or logs credentials.
 
 ---
 
@@ -190,9 +218,30 @@ To point the site at another backend without a commit, set `VITE_API_URL` under 
 
 On Render, set `CLIENT_URL` to your Netlify URL (e.g. `https://trident-pm.netlify.app`, no trailing slash) and redeploy. If you add a custom domain later, add it too: `CLIENT_URL=https://trident-pm.netlify.app,https://pm.yourcompany.com`.
 
+### 6. Invitation emails (GoDaddy Titan via Netlify) — verify before enabling
+
+1. Generate a secret: `node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"`.
+2. Netlify: add the Function variables above **plus** `INVITATION_DIAGNOSTICS_ENABLED=true` and `INVITATION_DIAGNOSTIC_RECIPIENTS=<your test inbox>`. Redeploy.
+3. From `backend/` run (locally, with the URL + secret in your shell, not in a file):
+   ```bash
+   INVITATION_SERVICE_URL=https://<site>.netlify.app/.netlify/functions/send-invitation INVITATION_SERVICE_SECRET=<secret> npm run verify:email -- --send-to <your test inbox>
+   ```
+   The report shows, **from inside Netlify**: DNS lookup, TCP connect to 465, TLS handshake, SMTP AUTH, and the mail server's response to a real test email. Check the email arrived from `Overload <sale@rubikswork.com>`.
+4. Only if every step passed: on Render set `EMAIL_PROVIDER=netlify`, `INVITATION_SERVICE_URL`, `INVITATION_SERVICE_SECRET` and redeploy. Then remove the two diagnostics variables from Netlify and redeploy.
+
+If a step fails, read the step's error code (`SMTP_AUTH_FAILED`, `SMTP_CONNECTION_FAILED`, …) rather than retrying blindly. Until this is set up, invitations still work: the admin gets the link to share by hand, and the invitation is marked **Not emailed**.
+
 ### Free-tier cold starts
 
-Render's free instances sleep after ~15 minutes idle; the first request can take 30–60 s. The frontend pings `/health` on load and, if any request takes longer than 3.5 s, shows a "Waking up the server…" banner with a timer until the API responds. Requests time out after 90 s.
+Render's free instances sleep after ~15 minutes without traffic; the next request waits while Render starts the instance (typically 30–60 s). The API itself is ready about 1 s after the process starts (MongoDB connect + idempotent seed/migrations), so the delay is Render's spin-up, not the app.
+
+- `GET /health` (and `/api/health`) is a constant-time response (`status`, `db`, `uptime`, `timestamp`) with no configuration or secrets.
+- On load the frontend probes `/health` up to 5 times (25 s timeout each, exponential backoff with jitter) and shows **“Connecting to Overload services…”** with a timer. If the API still can't be reached it shows **Retry**.
+- GET requests that fail with a network error, timeout or 502/503/504 are retried up to 3 times with backoff + jitter. POST/PATCH/DELETE are never retried automatically, so nothing is submitted twice and open forms keep their contents.
+- A slow or unreachable API no longer logs you out: only a 401 ends the session; otherwise the app waits and restores the session when the API answers.
+- On shutdown/redeploy the API closes WebSockets first, so chat clients reconnect to the new instance immediately.
+
+**Recommended for production:** a paid, always-on Render instance (any paid instance type doesn't spin down). This is a manual change in Render (Service → Settings → Instance type) and isn't made automatically. Keep-alive pings are not used.
 
 ---
 
@@ -251,16 +300,39 @@ All endpoints are prefixed with `/api` and (except login and invitation links) n
 | DELETE | `/organisations/:orgId/leads/:leadId` | |
 | POST | `/organisations/:orgId/leads/:leadId/notes` | `{ message }` |
 
+**Lead tracker additions** (org admin)
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| POST | `/organisations/:orgId/leads/import` | `{ rows: [{ _row, name, companyName, … }], dryRun, includeDuplicates?, fileName? }` → `{ summary: { total, valid, failed, duplicates, imported }, results: [{ row, status, errors[], duplicate }] }`. Body limit 6 MB, ≤ 2000 rows |
+| POST | `/organisations/:orgId/leads/bulk-delete` | `{ ids: [...] }` (1–1000). 404 and nothing deleted if any id isn't in this organisation |
+| POST | `/projects` | now also accepts `leadId`, `allowDuplicateConversion`, `clientContact`, `clientEmail`, `clientPhone`, `category`. 409 `{ details: { code: 'LEAD_ALREADY_CONVERTED', existingProject } }` |
+
+**Organisation files** (org admin): `GET / POST /organisations/:orgId/files`, `GET /organisations/:orgId/files/:fileId/download[?inline=1]`, `DELETE /organisations/:orgId/files/:fileId`. Same rules as project files; `?q=` searches by name (also on project files).
+
+**Project chat** (project access)
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| GET | `/projects/:id/chat/messages?before=<messageId>&limit=30` | → `{ messages (oldest → newest), hasMore }` |
+| POST | `/projects/:id/chat/messages` | `{ body, mentions?: [userId], clientId? }` (60/min per user). Mentions outside the project are dropped; `clientId` makes retries idempotent |
+| GET | `/projects/:id/chat/members` | people who can read the chat (members + org admins) |
+| POST | `/projects/:id/chat/read` | marks the chat read |
+
+Socket.IO (`/socket.io`, `auth: { token }`): `chat:join` / `chat:leave` `{ projectId }` (access checked on join and on every broadcast), server events `chat:message`, `chat:typing`, `notification:new`.
+
+**Notifications** (own only): `GET /notifications`, `PATCH /notifications/:id/read`, `POST /notifications/read-all`, `GET / PATCH /notifications/preferences` `{ chatMentions, chatMessages }`, `GET /notifications/chat-unread`.
+
 **Invitations**
 
 | Method | Path | Access | Notes |
 | --- | --- | --- | --- |
-| GET / POST | `/organisations/:orgId/invitations` | org admin | `{ email, role, projectIds? }` → `{ invitation, emailSent, acceptUrl? }` (`acceptUrl` only when the email couldn't be sent) |
+| GET / POST | `/organisations/:orgId/invitations` | org admin (40 sends/hour) | `{ email, role, projectIds?, projectRole? }` → `{ invitation, emailSent, acceptUrl? }` (`acceptUrl` only when the email couldn't be sent). Each invitation has `effectiveStatus` (pending / accepted / expired / revoked / delivery_failed) and `deliveryStatus` |
 | POST | `/organisations/:orgId/invitations/:id/resend` | org admin | new token + expiry; old link stops working |
 | DELETE | `/organisations/:orgId/invitations/:id` | org admin | revoke |
 | GET | `/invitations/:token` | public (rate-limited) | preview: organisation, role, inviter, expiry, `accountExists` |
 | POST | `/invitations/:token/accept` | logged in as the invited email | |
-| POST | `/invitations/:token/register` | public | `{ name, password }` → `{ token, user }` |
+| POST | `/invitations/:token/register` | public | `{ name, password, accept? }` → `{ token, user, accepted }`. `accept: false` only creates the (email-verified) account; the app then asks the person to accept explicitly |
 
 **Users (Team & access)** — any org admin, scoped to organisations they administer
 
@@ -315,6 +387,13 @@ All changes are additive; no existing field was removed or renamed.
 | `invitations` (new) | `email`, `organisation`, `role`, `projects`, `tokenHash` (SHA-256), `status`, `expiresAt`, accepted/revoked metadata |
 | `projectfiles` | + `mimeType`, `extension`, `storage`, `deliveryType`; `url` only for legacy public files |
 | `migrations` (new) | which data migrations have run |
+| `leads` | + `project`, `convertedAt`, `convertedBy`, `conversions[]`; index (`organisation`, `email`) |
+| `leadactivities` | + types `converted`, `imported` |
+| `projects` | + `clientContact`, `clientEmail`, `clientPhone`, `category`, `lead` |
+| `projectfiles` | `project` now optional; + `organisation` (exactly one of the two is set) |
+| `invitations` | + `projectRole`, `deliveryStatus`, `deliveryProvider`, `deliveryError`, `lastDeliveryAttemptAt` |
+| `users` | + `emailVerifiedAt`, `notificationPrefs { chatMentions, chatMessages }` |
+| `chatmessages`, `chatreadstates`, `notifications`, `auditlogs` (new) | project chat, unread state, in-app notifications (auto-deleted after 90 days), audit trail of invitations, imports, bulk deletes and conversions |
 
 **Migrations** (`backend/utils/migrations.js`, run on start and by `npm run migrate`, each once):
 
