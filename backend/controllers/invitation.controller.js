@@ -9,11 +9,12 @@ const ApiError = require('../utils/ApiError');
 const asyncHandler = require('../utils/asyncHandler');
 const { signToken } = require('../utils/token');
 const { syncUserLegacyFields } = require('../utils/access');
-const { sendEmail, invitationEmail } = require('../utils/email');
+const { sendInvitationEmail } = require('../utils/email');
+const { audit } = require('../utils/audit');
 
 const hashToken = (token) => crypto.createHash('sha256').update(token).digest('hex');
 const newToken = () => crypto.randomBytes(32).toString('base64url');
-const expiryDate = () => new Date(Date.now() + env.inviteExpiryDays * 24 * 60 * 60 * 1000);
+const expiryDate = () => new Date(Date.now() + env.inviteExpiryMs);
 const acceptUrlFor = (token) => `${env.appUrl}/invite/${token}`;
 
 const populateInvitation = (query) =>
@@ -22,22 +23,44 @@ const populateInvitation = (query) =>
     .populate('invitedBy', 'name email')
     .populate('projects', 'name');
 
-/** Emails the invitation. Returns { emailSent, acceptUrl? } — the link is only returned when the email didn't go out. */
+/**
+ * Emails the invitation and records the delivery result on the invitation. Returns
+ * { emailSent, acceptUrl? } — the link is only returned to the admin when the email didn't go out, so
+ * they can share it by hand. A failed delivery leaves the invitation pending (retry with Resend); the
+ * membership is only ever activated when the invitee accepts.
+ */
 async function deliver(invitation, token, inviter) {
-  const organisation = invitation.organisation?.name ? invitation.organisation : await invitation.populate('organisation', 'name theme').then((i) => i.organisation);
+  const populated = await Invitation.findById(invitation._id)
+    .populate('organisation', 'name theme')
+    .populate('projects', 'name');
+  const organisation = populated.organisation;
   const acceptUrl = acceptUrlFor(token);
-  const message = invitationEmail({
+  const result = await sendInvitationEmail({
+    invitationId: invitation._id,
+    to: invitation.email,
     organisationName: organisation.name,
     inviterName: inviter?.name,
     role: invitation.role,
+    projectNames: (populated.projects || []).map((p) => p.name),
+    projectRole: invitation.projectRole,
     acceptUrl,
     expiresAt: invitation.expiresAt,
     accentHsl: organisation.theme?.primary,
   });
-  const result = await sendEmail({ to: invitation.email, ...message });
+  const deliveryStatus = result.sent ? 'sent' : result.provider === 'none' ? 'not_configured' : 'failed';
+  const now = new Date();
   await Invitation.updateOne(
     { _id: invitation._id },
-    { $set: { lastSentAt: new Date() }, $inc: { sendCount: result.sent ? 1 : 0 } }
+    {
+      $set: {
+        deliveryStatus,
+        deliveryProvider: result.provider,
+        deliveryError: result.sent ? null : result.error || 'Unknown error',
+        lastDeliveryAttemptAt: now,
+        ...(result.sent && { lastSentAt: now }),
+      },
+      $inc: { sendCount: result.sent ? 1 : 0 },
+    }
   );
   return result.sent ? { emailSent: true } : { emailSent: false, emailError: result.error, acceptUrl };
 }
@@ -60,7 +83,7 @@ const listInvitations = asyncHandler(async (req, res) => {
 });
 
 const createInvitation = asyncHandler(async (req, res) => {
-  const { email, role, projectIds } = req.body;
+  const { email, role, projectIds, projectRole } = req.body;
   const organisation = req.organisation;
 
   const projects = projectIds.length
@@ -96,11 +119,18 @@ const createInvitation = asyncHandler(async (req, res) => {
     organisation: organisation._id,
     role,
     projects: projects.map((p) => p._id),
+    projectRole: projects.length ? projectRole : 'user',
     tokenHash: hashToken(token),
     expiresAt: expiryDate(),
     invitedBy: req.user._id,
   });
   const delivery = await deliver(invitation, token, req.user);
+  await audit(req, 'invitation.create', {
+    organisation: organisation._id,
+    targetType: 'Invitation',
+    targetId: invitation._id,
+    meta: { email, role, projects: projects.length, projectRole: invitation.projectRole, emailSent: delivery.emailSent },
+  });
   res.status(201).json({ invitation: await populateInvitation(Invitation.findById(invitation._id)), ...delivery });
 });
 
@@ -114,6 +144,12 @@ const resendInvitation = asyncHandler(async (req, res) => {
   invitation.expiresAt = expiryDate();
   await invitation.save();
   const delivery = await deliver(invitation, token, req.user);
+  await audit(req, 'invitation.resend', {
+    organisation: req.organisation._id,
+    targetType: 'Invitation',
+    targetId: invitation._id,
+    meta: { email: invitation.email, emailSent: delivery.emailSent },
+  });
   res.json({ invitation: await populateInvitation(Invitation.findById(invitation._id)), ...delivery });
 });
 
@@ -123,6 +159,12 @@ const revokeInvitation = asyncHandler(async (req, res) => {
   invitation.status = 'revoked';
   invitation.revokedAt = new Date();
   await invitation.save();
+  await audit(req, 'invitation.revoke', {
+    organisation: req.organisation._id,
+    targetType: 'Invitation',
+    targetId: invitation._id,
+    meta: { email: invitation.email },
+  });
   res.json({ invitation: await populateInvitation(Invitation.findById(invitation._id)) });
 });
 
@@ -153,6 +195,7 @@ const previewInvitation = asyncHandler(async (req, res) => {
       },
       invitedBy: invitation.invitedBy ? { name: invitation.invitedBy.name } : null,
       projects: invitation.projects.map((p) => ({ name: p.name })),
+      projectRole: invitation.projectRole || 'user',
       expiresAt: invitation.expiresAt,
       accountExists,
     },
@@ -193,10 +236,14 @@ async function applyInvitation(invitation, user) {
     // Only projects that are still in this organisation.
     await Project.updateMany(
       { _id: { $in: projectIds }, organisation: organisationId },
-      { $addToSet: { assignedUsers: user._id } }
+      invitation.projectRole === 'admin'
+        ? { $addToSet: { assignedUsers: user._id, managers: user._id } }
+        : { $addToSet: { assignedUsers: user._id } }
     );
   }
   await syncUserLegacyFields(user._id);
+  // The invitee opened a single-use link that was only sent to this address.
+  await User.updateOne({ _id: user._id, emailVerifiedAt: null }, { $set: { emailVerifiedAt: new Date() } });
 }
 
 /** Existing account: must be logged in as the invited email address. */
@@ -206,11 +253,22 @@ const acceptInvitation = asyncHandler(async (req, res) => {
     throw new ApiError(403, `This invitation is for ${invitation.email}. Log in with that account to accept it.`);
   }
   await applyInvitation(invitation, req.user);
+  await audit(req, 'invitation.accept', {
+    organisation: invitation.organisation._id,
+    targetType: 'Invitation',
+    targetId: invitation._id,
+    meta: { email: invitation.email, role: invitation.role, newAccount: false },
+  });
   const user = await User.findById(req.user._id).populate('organisations', 'name slug order theme');
   res.json({ user, organisation: { _id: invitation.organisation._id, slug: invitation.organisation.slug } });
 });
 
-/** New account: registers with the invited email (taken from the invitation, never from the request). */
+/**
+ * New account: registers with the invited email (taken from the invitation, never from the request).
+ * Opening the single-use link proves the person controls that inbox, so the address is marked verified.
+ * With `accept: false` only the account is created and the invitee confirms on the next screen
+ * (explicit acceptance); omitted / true keeps the one-step behaviour for older clients.
+ */
 const registerAndAccept = asyncHandler(async (req, res) => {
   const invitation = await loadUsable(req.params.token);
   if (await User.exists({ email: invitation.email })) {
@@ -222,15 +280,25 @@ const registerAndAccept = asyncHandler(async (req, res) => {
     passwordHash: await User.hashPassword(req.body.password),
     role: 'user',
     organisations: [],
+    emailVerifiedAt: new Date(),
   });
-  try {
-    await applyInvitation(invitation, user);
-  } catch (err) {
-    await User.deleteOne({ _id: user._id }); // don't leave an orphan account behind
-    throw err;
+  req.user = user;
+  if (req.body.accept !== false) {
+    try {
+      await applyInvitation(invitation, user);
+    } catch (err) {
+      await User.deleteOne({ _id: user._id }); // don't leave an orphan account behind
+      throw err;
+    }
   }
+  await audit(req, req.body.accept === false ? 'invitation.register' : 'invitation.accept', {
+    organisation: invitation.organisation._id,
+    targetType: 'Invitation',
+    targetId: invitation._id,
+    meta: { email: invitation.email, role: invitation.role, newAccount: true },
+  });
   const fresh = await User.findById(user._id).populate('organisations', 'name slug order theme');
-  res.status(201).json({ token: signToken(fresh), user: fresh });
+  res.status(201).json({ token: signToken(fresh), user: fresh, accepted: req.body.accept !== false });
 });
 
 module.exports = {

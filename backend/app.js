@@ -14,6 +14,7 @@ const userRoutes = require('./routes/user.routes');
 const projectRoutes = require('./routes/project.routes');
 const invitationRoutes = require('./routes/invitation.routes');
 const checklistRoutes = require('./routes/checklist.routes');
+const notificationRoutes = require('./routes/notification.routes');
 
 const app = express();
 
@@ -33,7 +34,10 @@ app.use(
   })
 );
 app.use(compression());
-app.use(express.json({ limit: '1mb' }));
+// Spreadsheet lead imports send up to 2000 rows as JSON; everything else keeps the 1 MB limit.
+const jsonDefault = express.json({ limit: '1mb' });
+const jsonImport = express.json({ limit: '6mb' });
+app.use((req, res, next) => (/\/leads\/import$/.test(req.path) ? jsonImport : jsonDefault)(req, res, next));
 if (env.nodeEnv !== 'test') app.use(morgan(env.isProduction ? 'combined' : 'dev'));
 
 // Health check (used by Render and by the frontend's "server waking up" probe).
@@ -65,6 +69,7 @@ app.use('/api/users', userRoutes);
 app.use('/api/projects', projectRoutes);
 app.use('/api/invitations', invitationRoutes);
 app.use('/api/checklist-templates', checklistRoutes);
+app.use('/api/notifications', notificationRoutes);
 
 app.use(notFound);
 app.use(errorHandler);

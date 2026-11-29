@@ -24,11 +24,25 @@ const leadSchema = new Schema(
     order: { type: Number, default: 0 },
     createdBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
     updatedBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
+    // Lead → project conversion. `project` is the latest project created from this lead;
+    // `conversions` keeps every one (a second conversion needs explicit confirmation).
+    project: { type: Schema.Types.ObjectId, ref: 'Project', default: null, index: true },
+    convertedAt: { type: Date, default: null },
+    convertedBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
+    conversions: [
+      {
+        _id: false,
+        project: { type: Schema.Types.ObjectId, ref: 'Project' },
+        at: { type: Date },
+        by: { type: Schema.Types.ObjectId, ref: 'User' },
+      },
+    ],
   },
   { timestamps: true }
 );
 
 leadSchema.index({ organisation: 1, status: 1, order: 1 });
+leadSchema.index({ organisation: 1, email: 1 });
 
 leadSchema.set('toJSON', { versionKey: false });
 

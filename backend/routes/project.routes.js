@@ -6,6 +6,8 @@ const schemas = require('../utils/schemas');
 const projects = require('../controllers/project.controller');
 const files = require('../controllers/file.controller');
 const checklist = require('../controllers/checklist.controller');
+const chat = require('../controllers/chat.controller');
+const rateLimit = require('express-rate-limit');
 const scopedModules = require('./scoped.routes');
 
 const router = Router();
@@ -43,6 +45,20 @@ router.get('/:id/checklist', requireProjectAccess, checklist.listItems);
 router.post('/:id/checklist', requireProjectAccess, requireProjectAdmin, validate({ body: schemas.checklistItemCreate }), checklist.createItem);
 router.patch('/:id/checklist/:itemId', requireProjectAccess, validate({ body: schemas.checklistItemUpdate }), checklist.updateItem);
 router.delete('/:id/checklist/:itemId', requireProjectAccess, requireProjectAdmin, checklist.deleteItem);
+
+// ---- Project chat (every project member; messages never leave their project) ----
+const chatSendLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 60,
+  keyGenerator: (req) => String(req.user?._id || req.ip),
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  message: { error: { message: 'You’re sending messages too quickly. Wait a moment and try again.' } },
+});
+router.get('/:id/chat/messages', requireProjectAccess, chat.listMessages);
+router.post('/:id/chat/messages', requireProjectAccess, chatSendLimiter, validate({ body: schemas.chatMessageCreate }), chat.sendMessage);
+router.get('/:id/chat/members', requireProjectAccess, chat.listChatMembers);
+router.post('/:id/chat/read', requireProjectAccess, validate({ body: schemas.chatRead }), chat.markRead);
 
 // ---- Tasks (Todo), meetings, notes, calendar events ----
 router.use('/:id', scopedModules(requireProjectAccess));

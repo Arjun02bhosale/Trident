@@ -1,6 +1,6 @@
 const { Schema, model } = require('mongoose');
 
-const ACTIVITY_TYPES = ['created', 'status', 'update', 'note'];
+const ACTIVITY_TYPES = ['created', 'status', 'update', 'note', 'converted', 'imported'];
 
 /** History of a lead: creation, status moves, field changes and free-text notes / follow-ups. */
 const leadActivitySchema = new Schema(

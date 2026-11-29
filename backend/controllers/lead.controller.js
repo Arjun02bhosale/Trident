@@ -4,6 +4,9 @@ const ApiError = require('../utils/ApiError');
 const asyncHandler = require('../utils/asyncHandler');
 const { orgAdminIds } = require('../utils/access');
 const { findInScope } = require('../utils/scoped');
+const { audit } = require('../utils/audit');
+const { validateRows, MAX_IMPORT_ROWS } = require('../utils/leadImport');
+const Membership = require('../models/Membership');
 
 // Organisation-level lead tracker. Routes are mounted behind requireOrgAdmin, so only admins of
 // :orgId reach these handlers, and every query is filtered by that organisation.
@@ -12,7 +15,8 @@ const populateLead = (query) =>
   query
     .populate('owner', 'name email')
     .populate('createdBy', 'name email')
-    .populate('updatedBy', 'name email');
+    .populate('updatedBy', 'name email')
+    .populate('project', 'name');
 
 // Field changes worth recording in the lead's history.
 const TRACKED = {
@@ -148,4 +152,109 @@ const addLeadNote = asyncHandler(async (req, res) => {
   res.status(201).json({ activity: await LeadActivity.findById(activity._id).populate('user', 'name email') });
 });
 
-module.exports = { listLeads, getLead, createLead, updateLead, deleteLead, addLeadNote };
+/**
+ * Bulk delete. Every id must belong to this organisation, otherwise nothing is deleted — an id from
+ * another organisation is treated exactly like a missing one (no cross-organisation probing).
+ */
+const bulkDeleteLeads = asyncHandler(async (req, res) => {
+  const ids = [...new Set(req.body.ids.map(String))];
+  const orgId = req.organisation._id;
+  const found = await Lead.find({ _id: { $in: ids }, organisation: orgId }).select('_id name').lean();
+  if (found.length !== ids.length) {
+    throw new ApiError(404, 'Some of the selected leads were not found in this organisation. Refresh and try again.');
+  }
+  const [{ deletedCount }] = await Promise.all([
+    Lead.deleteMany({ _id: { $in: ids }, organisation: orgId }),
+    LeadActivity.deleteMany({ lead: { $in: ids }, organisation: orgId }),
+  ]);
+  await audit(req, 'leads.bulk_delete', {
+    organisation: orgId,
+    targetType: 'Lead',
+    meta: { count: deletedCount, ids, names: found.slice(0, 50).map((l) => l.name) },
+  });
+  res.json({ message: `${deletedCount} lead${deletedCount === 1 ? '' : 's'} deleted`, deleted: deletedCount, ids });
+});
+
+/**
+ * Spreadsheet import. The browser parses the file and maps columns; this validates every row
+ * (required fields, email, dates, numbers, status, priority, owner = admin of this organisation,
+ * duplicates against existing leads and within the file). `dryRun: true` only reports; otherwise
+ * valid, non-duplicate rows are saved and the rest are reported back — nothing is skipped silently.
+ */
+const importLeads = asyncHandler(async (req, res) => {
+  const { rows, dryRun, includeDuplicates } = req.body;
+  if (rows.length > MAX_IMPORT_ROWS) throw new ApiError(400, `Import up to ${MAX_IMPORT_ROWS} rows at a time`);
+  const orgId = req.organisation._id;
+
+  const [adminRows, existing] = await Promise.all([
+    Membership.find({ organisation: orgId, role: 'admin', status: 'active' }).populate('user', 'name email').lean(),
+    Lead.find({ organisation: orgId }).select('name companyName email').lean(),
+  ]);
+  const admins = adminRows.filter((m) => m.user).map((m) => m.user);
+  const results = validateRows(rows, { admins, existing });
+
+  const importable = results.filter((r) => r.ok && (!r.duplicate || includeDuplicates));
+  const summary = {
+    total: results.length,
+    valid: results.filter((r) => r.ok).length,
+    failed: results.filter((r) => !r.ok).length,
+    duplicates: results.filter((r) => r.ok && r.duplicate).length,
+    imported: 0,
+  };
+
+  if (!dryRun && importable.length) {
+    // Append to the end of each pipeline column.
+    const lastOrders = await Lead.aggregate([
+      { $match: { organisation: orgId } },
+      { $group: { _id: '$status', max: { $max: '$order' } } },
+    ]);
+    const next = Object.fromEntries(lastOrders.map((r) => [r._id, (r.max ?? -1) + 1]));
+    const docs = importable.map((r) => {
+      const order = next[r.data.status] ?? 0;
+      next[r.data.status] = order + 1;
+      return {
+        ...r.data,
+        organisation: orgId,
+        order,
+        createdBy: req.user._id,
+        updatedBy: req.user._id,
+      };
+    });
+    const created = await Lead.insertMany(docs, { ordered: true });
+    await LeadActivity.insertMany(
+      created.map((lead) => ({
+        lead: lead._id,
+        organisation: orgId,
+        type: 'imported',
+        message: `Imported from a spreadsheet into ${lead.status}`,
+        to: lead.status,
+        user: req.user._id,
+      }))
+    );
+    importable.forEach((r, i) => {
+      r.imported = true;
+      r.leadId = String(created[i]._id);
+    });
+    summary.imported = created.length;
+    await audit(req, 'leads.import', {
+      organisation: orgId,
+      targetType: 'Lead',
+      meta: { ...summary, fileName: String(req.body.fileName || '').slice(0, 200) },
+    });
+  }
+
+  res.status(dryRun ? 200 : 201).json({
+    dryRun: Boolean(dryRun),
+    summary,
+    results: results.map(({ row, ok, errors, duplicate, imported, leadId, data }) => ({
+      row,
+      status: !ok ? 'error' : imported ? 'imported' : duplicate ? 'duplicate' : dryRun ? 'valid' : 'skipped',
+      errors,
+      duplicate,
+      leadId: leadId || null,
+      name: data.name || '',
+    })),
+  });
+});
+
+module.exports = { listLeads, getLead, createLead, updateLead, deleteLead, addLeadNote, bulkDeleteLeads, importLeads };
