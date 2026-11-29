@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
-import { Download, Eye, FileArchive, FileAudio, FileImage, FileSpreadsheet, FileText, FileVideo, File as FileIcon, Presentation, Trash2, UploadCloud } from 'lucide-react';
+import { Search, X, Download, Eye, FileArchive, FileAudio, FileImage, FileSpreadsheet, FileText, FileVideo, File as FileIcon, Presentation, Trash2, UploadCloud } from 'lucide-react';
 import { filesApi } from '@/api/files';
 import { useDeleteFile, useFiles, useUploadFiles } from '@/hooks/useFiles';
 import { BLOCKED_EXTENSIONS, MAX_UPLOAD_SIZE } from '@/lib/constants';
 import { cn, formatBytes, formatDate, getErrorMessage } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { projectScope } from '@/api/scope';
 import { Tooltip } from '@/components/ui/tooltip';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { ConfirmDialog } from '@/components/common/ConfirmDialog';
@@ -132,7 +134,7 @@ function Dropzone({ onFiles, uploading, progress, count }) {
   );
 }
 
-function PreviewDialog({ projectId, file, onClose, onDownload }) {
+function PreviewDialog({ scopeKey, file, onClose, onDownload }) {
   const [url, setUrl] = useState(null);
   const [text, setText] = useState(null);
   const [error, setError] = useState(null);
@@ -146,7 +148,7 @@ function PreviewDialog({ projectId, file, onClose, onDownload }) {
     setText(null);
     setError(null);
     filesApi
-      .blob(projectId, file._id, { inline: true })
+      .blob(scopeKey, file._id, { inline: true })
       .then(async (blob) => {
         if (cancelled) return;
         if (kind === 'text') setText(await blob.slice(0, 200_000).text());
@@ -161,7 +163,7 @@ function PreviewDialog({ projectId, file, onClose, onDownload }) {
       cancelled = true;
       if (href) URL.revokeObjectURL(href);
     };
-  }, [projectId, file, kind]);
+  }, [scopeKey, file, kind]);
 
   return (
     <Dialog open={Boolean(file)} onOpenChange={(o) => !o && onClose()}>
@@ -212,10 +214,21 @@ function PreviewDialog({ projectId, file, onClose, onDownload }) {
   );
 }
 
+/** Project Files tab (kept for existing call sites). */
 export function FilesTab({ project }) {
-  const { data: files, isLoading } = useFiles(project._id);
-  const upload = useUploadFiles(project._id);
-  const deleteFile = useDeleteFile(project._id);
+  return <FilesPanel scope={projectScope(project)} label="the project" />;
+}
+
+/**
+ * Upload / preview / download / delete files for a scope: a project, or an organisation workspace
+ * (organisation files are stored and listed separately from every project's files).
+ */
+export function FilesPanel({ scope, label = 'this workspace', emptyDescription }) {
+  const scopeKey = scope.key;
+  const { data: files, isLoading } = useFiles(scope);
+  const upload = useUploadFiles(scope);
+  const deleteFile = useDeleteFile(scope);
+  const [query, setQuery] = useState('');
   const [progress, setProgress] = useState(0);
   const [uploadCount, setUploadCount] = useState(0);
   const [preview, setPreview] = useState(null);
@@ -225,7 +238,7 @@ export function FilesTab({ project }) {
   const download = async (file) => {
     setDownloading(file._id);
     try {
-      saveBlob(await filesApi.blob(project._id, file._id), file.originalName);
+      saveBlob(await filesApi.blob(scopeKey, file._id), file.originalName);
     } catch (err) {
       toast.error(getErrorMessage(err, 'Could not download the file'));
     } finally {
@@ -251,6 +264,11 @@ export function FilesTab({ project }) {
     upload.mutate({ files: batch, onProgress: setProgress });
   };
 
+  const q = query.trim().toLowerCase();
+  const shown = (files || []).filter(
+    (f) => !q || f.originalName.toLowerCase().includes(q) || (f.uploadedBy?.name || '').toLowerCase().includes(q) || kindOf(f).label.toLowerCase() === q
+  );
+
   return (
     <div className="space-y-5">
       <Dropzone onFiles={handleFiles} uploading={upload.isPending} progress={progress} count={uploadCount} />
@@ -258,17 +276,31 @@ export function FilesTab({ project }) {
       {isLoading ? (
         <RowsSkeleton rows={3} />
       ) : !files?.length ? (
-        <EmptyState icon={FileText} title="No files yet" description="Upload briefs, contracts, designs or recordings so everyone on the project has the latest version." />
+        <EmptyState
+          icon={FileText}
+          title="No files yet"
+          description={emptyDescription || `Upload briefs, contracts, designs or recordings so everyone in ${label} has the latest version.`}
+        />
       ) : (
         <div className="overflow-hidden rounded-xl border bg-card shadow-soft">
-          <div className="flex items-center justify-between border-b px-4 py-3">
+          <div className="flex flex-col gap-2 border-b px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
             <p className="text-sm font-medium">
-              {files.length} {files.length === 1 ? 'file' : 'files'}
+              {q ? `${shown.length} of ${files.length}` : files.length} {files.length === 1 ? 'file' : 'files'}
+              <span className="ml-2 text-xs font-normal text-muted-foreground">{formatBytes(files.reduce((n, f) => n + f.size, 0))} total</span>
             </p>
-            <p className="text-xs text-muted-foreground">{formatBytes(files.reduce((n, f) => n + f.size, 0))} total</p>
+            <div className="relative sm:w-64">
+              <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+              <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search files" aria-label="Search files" className="h-9 pl-9 pr-8" />
+              {query && (
+                <button onClick={() => setQuery('')} className="focus-ring absolute right-2 top-1/2 -translate-y-1/2 rounded-sm text-muted-foreground hover:text-foreground" aria-label="Clear search">
+                  <X className="size-4" />
+                </button>
+              )}
+            </div>
           </div>
+          {!shown.length && <p className="px-4 py-8 text-center text-sm text-muted-foreground">No files match “{query}”.</p>}
           <ul className="divide-y">
-            {files.map((file) => (
+            {shown.map((file) => (
               <li key={file._id} className="group flex items-center gap-3 px-4 py-3 transition-colors hover:bg-muted/30">
                 <FileBadge file={file} />
                 <div className="min-w-0 flex-1">
@@ -314,13 +346,13 @@ export function FilesTab({ project }) {
         </div>
       )}
 
-      <PreviewDialog projectId={project._id} file={preview} onClose={() => setPreview(null)} onDownload={download} />
+      <PreviewDialog scopeKey={scopeKey} file={preview} onClose={() => setPreview(null)} onDownload={download} />
 
       <ConfirmDialog
         open={Boolean(deleting)}
         onOpenChange={(o) => !o && setDeleting(null)}
         title="Delete this file?"
-        description={`“${deleting?.originalName}” will be removed from the project and from storage. This can’t be undone.`}
+        description={`“${deleting?.originalName}” will be removed from ${label} and from storage. This can’t be undone.`}
         confirmLabel="Delete file"
         loading={deleteFile.isPending}
         onConfirm={() => deleteFile.mutateAsync(deleting._id)}

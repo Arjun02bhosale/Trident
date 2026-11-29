@@ -88,3 +88,28 @@ export function useAddLeadNote(orgId, leadId) {
     onError: (err) => toast.error(getErrorMessage(err, 'Could not add the note')),
   });
 }
+
+export function useBulkDeleteLeads(orgId) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (ids) => leadsApi.bulkDelete(orgId, ids),
+    onSuccess: (res) => {
+      // Table, pipeline and the stat cards all read this one cache entry.
+      qc.invalidateQueries({ queryKey: leadsKey(orgId) });
+      toast.success(res.message || 'Leads deleted');
+    },
+    onError: (err) => toast.error(getErrorMessage(err, 'Could not delete the selected leads')),
+  });
+}
+
+/** Validates (dryRun) or imports mapped spreadsheet rows. */
+export function useImportLeads(orgId) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (vars) => leadsApi.import(orgId, vars),
+    onSuccess: (res) => {
+      if (!res.dryRun) qc.invalidateQueries({ queryKey: leadsKey(orgId) });
+    },
+    onError: (err) => toast.error(getErrorMessage(err, 'Could not process the file')),
+  });
+}

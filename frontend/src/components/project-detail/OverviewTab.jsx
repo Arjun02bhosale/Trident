@@ -96,6 +96,17 @@ export function OverviewTab({ project, onEdit, onManageAccess, onGoTo }) {
           <CardContent>
             <dl className="divide-y">
               <DetailRow label="Client">{project.clientName}</DetailRow>
+              {project.clientContact && <DetailRow label="Client contact">{project.clientContact}</DetailRow>}
+              {project.clientEmail && (
+                <DetailRow label="Client email">
+                  <a href={`mailto:${project.clientEmail}`} className="break-all text-org-ink hover:underline">
+                    {project.clientEmail}
+                  </a>
+                </DetailRow>
+              )}
+              {project.clientPhone && <DetailRow label="Client phone">{project.clientPhone}</DetailRow>}
+              {project.category && <DetailRow label="Category">{project.category}</DetailRow>}
+              {project.lead?.name && <DetailRow label="From lead">{project.lead.name}</DetailRow>}
               <DetailRow label="Organisation">
                 <span className="inline-flex items-center gap-2">
                   <OrgGlyph organisation={project.organisation} size="sm" />

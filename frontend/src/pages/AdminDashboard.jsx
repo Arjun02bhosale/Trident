@@ -1,12 +1,12 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { FolderKanban, FolderPlus, Plus, Search, Target } from 'lucide-react';
+import { CheckCircle2, FolderKanban, FolderPlus, ListTodo, Plus, Search, Target, Users } from 'lucide-react';
+import { useOrganisationMembers } from '@/hooks/useOrganisations';
 import { useAuth } from '@/context/AuthContext';
 import { useOrganisations } from '@/hooks/useOrganisations';
 import { useProjects } from '@/hooks/useProjects';
 import { useOrgAccent } from '@/hooks/useOrgAccent';
 import { orgTheme } from '@/lib/constants';
-import { cn } from '@/lib/utils';
 import { OrgGlyph } from '@/components/common/Brand';
 import { EmptyState } from '@/components/common/EmptyState';
 import { ProjectGridSkeleton } from '@/components/common/Loaders';
@@ -18,43 +18,23 @@ import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
 
-function OrgSwitcher({ orgs, activeSlug, counts, onSelect }) {
+function StatCard({ icon: Icon, label, value, hint }) {
   return (
-    <div role="tablist" aria-label="Organisations" className="grid gap-3 sm:grid-cols-3">
-      {orgs.map((org) => {
-        const active = org.slug === activeSlug;
-        const theme = orgTheme(org);
-        return (
-          <button
-            key={org._id}
-            role="tab"
-            aria-selected={active}
-            onClick={() => onSelect(org.slug)}
-            style={{ '--tile': theme.hsl }}
-            className={cn(
-              'focus-ring flex items-center gap-3 rounded-xl border bg-card p-4 text-left transition-all duration-200',
-              active
-                ? 'border-[hsl(var(--tile))] shadow-lift [box-shadow:inset_0_0_0_1px_hsl(var(--tile)),0_16px_40px_-12px_hsl(var(--tile)/0.35)]'
-                : 'shadow-soft hover:border-[hsl(var(--tile)/0.5)]'
-            )}
-          >
-            <OrgGlyph organisation={org} size="md" />
-            <span className="min-w-0 flex-1">
-              <span className="block truncate font-display text-base font-semibold">{org.name}</span>
-              <span className="block text-xs text-muted-foreground">
-                {counts[org._id] ?? 0} {counts[org._id] === 1 ? 'project' : 'projects'} ·{' '}
-                {org.myRole === 'admin' ? 'Admin' : 'Member'}
-              </span>
-            </span>
-          </button>
-        );
-      })}
+    <div className="flex items-center gap-3 rounded-xl border bg-card px-4 py-3.5 shadow-soft">
+      <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-org/10 text-org-ink">
+        <Icon className="size-5" />
+      </span>
+      <div className="min-w-0">
+        <p className="text-xs font-medium text-muted-foreground">{label}</p>
+        <p className="font-display text-2xl font-bold tabular-nums leading-tight">{value ?? '—'}</p>
+        {hint && <p className="truncate text-xs text-muted-foreground">{hint}</p>}
+      </div>
     </div>
   );
 }
 
 export default function AdminDashboard() {
-  const [params, setParams] = useSearchParams();
+  const [params] = useSearchParams();
   const [search, setSearch] = useState('');
   const [createOpen, setCreateOpen] = useState(false);
   const actions = useProjectActions();
@@ -64,17 +44,11 @@ export default function AdminDashboard() {
   const org = orgs?.find((o) => o.slug === params.get('org')) || orgs?.[0];
   const orgAdmin = isOrgAdmin(org?._id);
   useOrgAccent(org);
+  // Switching organisation in the sidebar starts a fresh search.
+  useEffect(() => setSearch(''), [org?.slug]);
 
-  const { data: allProjects } = useProjects();
   const { data: projects, isLoading } = useProjects(org?._id, { enabled: Boolean(org) });
-
-  const counts = useMemo(() => {
-    const map = {};
-    (allProjects || []).forEach((p) => {
-      map[p.organisation?._id] = (map[p.organisation?._id] || 0) + 1;
-    });
-    return map;
-  }, [allProjects]);
+  const { data: members } = useOrganisationMembers(org?._id, { enabled: Boolean(org) && orgAdmin });
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -88,88 +62,107 @@ export default function AdminDashboard() {
     const list = projects || [];
     const openTasks = list.reduce((n, p) => n + (p.taskStats.total - p.taskStats.completed), 0);
     const people = new Set(list.flatMap((p) => p.assignedUsers.map((u) => u._id))).size;
-    return { openTasks, people };
+    const total = list.reduce((n, p) => n + p.taskStats.total, 0);
+    const done = list.reduce((n, p) => n + p.taskStats.completed, 0);
+    return { openTasks, people, completion: total ? Math.round((done / total) * 100) : null, done, total };
   }, [projects]);
 
-  return (
-    <div className="space-y-8">
-      <div>
-        <h1 className="text-3xl font-bold sm:text-4xl">Projects</h1>
-        <p className="mt-1.5 text-muted-foreground">Pick an organisation to see and manage its projects.</p>
-      </div>
-
-      {orgsLoading ? (
-        <div className="grid gap-3 sm:grid-cols-3">
-          {[0, 1, 2].map((i) => (
+  // The organisation picked in the sidebar is the page's context; there's no second switcher here.
+  if (orgsLoading) {
+    return (
+      <div className="space-y-6">
+        <div className="flex items-center gap-4">
+          <Skeleton className="size-14 rounded-2xl" />
+          <div className="space-y-2">
+            <Skeleton className="h-8 w-56" />
+            <Skeleton className="h-4 w-40" />
+          </div>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          {[0, 1, 2, 3].map((i) => (
             <Skeleton key={i} className="h-[74px] rounded-xl" />
           ))}
         </div>
-      ) : (
-        <OrgSwitcher
-          orgs={orgs || []}
-          activeSlug={org?.slug}
-          counts={counts}
-          onSelect={(slug) => {
-            setSearch('');
-            setParams({ org: slug });
-          }}
-        />
-      )}
+        <ProjectGridSkeleton />
+      </div>
+    );
+  }
 
+  if (!org) {
+    return <EmptyState className="mt-10" icon={FolderKanban} title="No organisations yet" description="You’ll see an organisation here once you’re added to one." />;
+  }
+
+  const teamCount = orgAdmin ? members?.length : summary.people;
+  const tagline = orgTheme(org).tagline;
+
+  return (
+    <div className="space-y-8">
       {org && (
-        <section aria-labelledby="org-heading" className="space-y-5">
-          <div className="flex flex-col gap-4 xl:flex-row xl:items-end xl:justify-between">
-            <div>
-              <h2 id="org-heading" className="flex flex-wrap items-center gap-2 text-2xl font-bold">
-                {org.name}
+        <section aria-labelledby="org-heading" className="space-y-6">
+          <header className="flex items-center gap-4">
+            <OrgGlyph organisation={org} size="lg" />
+            <div className="min-w-0">
+              <h1 id="org-heading" className="flex flex-wrap items-center gap-x-3 gap-y-1 text-3xl font-bold sm:text-4xl">
+                <span className="truncate">{org.name}</span>
                 <Badge variant={orgAdmin ? 'org' : 'outline'} className="font-sans">
-                  {orgAdmin ? 'You’re an admin' : 'You’re a member'}
+                  {orgAdmin ? 'Admin' : 'Member'}
                 </Badge>
-              </h2>
+              </h1>
               <p className="mt-1 text-sm text-muted-foreground">
-                {projects ? (
-                  <>
-                    {projects.length} {projects.length === 1 ? 'project' : 'projects'}, {summary.openTasks} open{' '}
-                    {summary.openTasks === 1 ? 'task' : 'tasks'}, {summary.people}{' '}
-                    {summary.people === 1 ? 'person' : 'people'} with access
-                  </>
-                ) : (
-                  'Loading…'
-                )}
+                {tagline ? `${tagline} · ` : ''}
+                {orgAdmin ? 'You manage this organisation’s projects, people and leads.' : 'Projects you’ve been added to in this organisation.'}
               </p>
             </div>
-            <div className="flex flex-wrap gap-2">
-              <div className="relative w-full sm:w-64">
-                <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-                <Input
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Search projects or clients"
-                  className="pl-9"
-                  aria-label="Search projects"
-                />
-              </div>
-              {orgAdmin && (
-                <>
-                  <Button variant="outline" asChild>
-                    <Link to={`/organisations/${org.slug}?tab=notes`}>
-                      <FolderKanban />
-                      Workspace
-                    </Link>
-                  </Button>
-                  <Button variant="outline" asChild>
-                    <Link to={`/organisations/${org.slug}?tab=leads`}>
-                      <Target />
-                      Leads
-                    </Link>
-                  </Button>
-                  <Button variant="org" onClick={() => setCreateOpen(true)}>
-                    <Plus />
-                    Create project
-                  </Button>
-                </>
-              )}
+          </header>
+
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <StatCard icon={FolderKanban} label="Total projects" value={projects?.length} />
+            <StatCard icon={ListTodo} label="Open tasks" value={projects ? summary.openTasks : undefined} />
+            <StatCard
+              icon={Users}
+              label="Team members"
+              value={teamCount}
+              hint={orgAdmin ? `${members?.filter((m) => m.orgRole === 'admin').length ?? '—'} admins` : 'On your projects'}
+            />
+            <StatCard
+              icon={CheckCircle2}
+              label="Tasks completed"
+              value={summary.completion === null ? '—' : `${summary.completion}%`}
+              hint={summary.total ? `${summary.done} of ${summary.total}` : 'No tasks yet'}
+            />
+          </div>
+
+          <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+            <div className="relative w-full sm:w-72">
+              <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search projects or clients"
+                className="pl-9"
+                aria-label="Search projects"
+              />
             </div>
+            {orgAdmin && (
+              <div className="flex flex-wrap gap-2 sm:ml-auto">
+                <Button variant="outline" asChild>
+                  <Link to={`/organisations/${org.slug}?tab=notes`}>
+                    <FolderKanban />
+                    Workspace
+                  </Link>
+                </Button>
+                <Button variant="outline" asChild>
+                  <Link to={`/organisations/${org.slug}?tab=leads`}>
+                    <Target />
+                    Leads
+                  </Link>
+                </Button>
+                <Button variant="org" onClick={() => setCreateOpen(true)}>
+                  <Plus />
+                  Create project
+                </Button>
+              </div>
+            )}
           </div>
 
           {isLoading ? (

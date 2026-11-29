@@ -1,6 +1,6 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, NavLink, useLocation, useParams, useSearchParams } from 'react-router-dom';
-import { FolderKanban, LayoutGrid, Target, Users } from 'lucide-react';
+import { ChevronRight, FolderKanban, FolderOpen, LayoutGrid, Target, Users } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { useOrganisations } from '@/hooks/useOrganisations';
 import { useProjects } from '@/hooks/useProjects';
@@ -36,8 +36,8 @@ function SubItem({ to, active, icon: Icon, children }) {
       to={to}
       aria-current={active ? 'page' : undefined}
       className={cn(
-        'focus-ring flex items-center gap-2.5 rounded-md py-1.5 pl-4 pr-2 text-[13px] font-medium transition-colors',
-        active ? 'text-org-ink' : 'text-muted-foreground hover:text-foreground'
+        'focus-ring relative flex items-center gap-2.5 rounded-md py-1.5 pl-3 pr-2 text-[13px] font-medium transition-colors',
+        active ? 'bg-org/10 text-org-ink' : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground'
       )}
     >
       <Icon className="size-4" />
@@ -47,7 +47,47 @@ function SubItem({ to, active, icon: Icon, children }) {
 }
 
 function SectionLabel({ children }) {
-  return <p className="px-2.5 pb-1.5 pt-5 text-xs font-medium text-muted-foreground/80">{children}</p>;
+  return <p className="px-2.5 pb-1.5 pt-6 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/70">{children}</p>;
+}
+
+/** One organisation row: glyph, name, role and project count; admins can expand it to its modules. */
+function OrgItem({ org, to, active, current, count, expandable, expanded, onToggle }) {
+  return (
+    <div
+      className={cn(
+        'group relative flex items-center rounded-lg transition-colors',
+        active ? 'bg-org/10' : 'hover:bg-accent/60'
+      )}
+    >
+      {active && <span className="absolute inset-y-1.5 left-0 w-[3px] rounded-full bg-org" aria-hidden />}
+      <Link
+        to={to}
+        aria-current={current ? 'page' : undefined}
+        className="focus-ring flex min-w-0 flex-1 items-center gap-3 rounded-lg py-2 pl-2.5 pr-1"
+      >
+        <OrgGlyph organisation={org} size="sm" />
+        <span className="min-w-0 flex-1">
+          <span className={cn('block truncate text-sm font-medium', active ? 'text-foreground' : 'text-muted-foreground group-hover:text-foreground')}>
+            {org.name}
+          </span>
+          <span className="block text-[11px] leading-tight text-muted-foreground">
+            {org.myRole === 'admin' ? 'Admin' : 'Member'} · {count} {count === 1 ? 'project' : 'projects'}
+          </span>
+        </span>
+      </Link>
+      {expandable && (
+        <button
+          type="button"
+          onClick={onToggle}
+          aria-expanded={expanded}
+          aria-label={`${expanded ? 'Collapse' : 'Expand'} ${org.name}`}
+          className="focus-ring mr-1 flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
+        >
+          <ChevronRight className={cn('size-4 transition-transform', expanded && 'rotate-90')} />
+        </button>
+      )}
+    </div>
+  );
 }
 
 export function SidebarContent() {
@@ -71,6 +111,11 @@ export function SidebarContent() {
   const activeOrgSlug =
     pathname === '/admin' ? params.get('org') || orgs?.[0]?.slug : workspaceSlug || null;
   const workspaceTab = params.get('tab') || 'notes';
+  // Which admin organisations are expanded (defaults to the active one).
+  const [expanded, setExpanded] = useState({});
+  useEffect(() => {
+    if (activeOrgSlug) setExpanded((e) => (e[activeOrgSlug] === false ? { ...e, [activeOrgSlug]: true } : e));
+  }, [activeOrgSlug]);
   // Users only see organisations where they have projects; admins see every organisation they belong to.
   const visibleOrgs = isAdmin ? orgs : orgs?.filter((o) => counts[o._id]);
 
@@ -101,35 +146,37 @@ export function SidebarContent() {
           {visibleOrgs?.map((org) => {
             const active = activeOrgSlug === org.slug;
             const orgAdmin = org.myRole === 'admin';
+            const open = orgAdmin && (expanded[org.slug] ?? active);
             return (
-              <div key={org._id} style={orgVars(org)}>
-                <NavItem
+              <div key={org._id} style={orgVars(org)} className="space-y-0.5">
+                <OrgItem
+                  org={org}
                   to={isAdmin ? `/admin?org=${org.slug}` : `/projects#${org.slug}`}
-                  active={active && pathname === '/admin'}
-                  icon={<OrgGlyph organisation={org} size="sm" />}
+                  active={active}
+                  current={active && pathname === '/admin'}
                   count={counts[org._id] ?? 0}
-                >
-                  {org.name}
-                </NavItem>
+                  expandable={orgAdmin}
+                  expanded={open}
+                  onToggle={() => setExpanded((e) => ({ ...e, [org.slug]: !open }))}
+                />
                 {/* Organisation workspace + lead tracker: only where the user is an admin. */}
-                {orgAdmin && active && (
-                  <div className="mb-1 ml-5 mt-0.5 border-l pl-1.5">
-                    <SubItem to={`/admin?org=${org.slug}`} active={pathname === '/admin'} icon={LayoutGrid}>
+                {open && (
+                  <div className="mb-1.5 ml-[22px] space-y-0.5 border-l pl-2">
+                    <SubItem to={`/admin?org=${org.slug}`} active={active && pathname === '/admin'} icon={LayoutGrid}>
                       Projects
                     </SubItem>
                     <SubItem
                       to={`/organisations/${org.slug}?tab=notes`}
-                      active={Boolean(workspaceSlug) && workspaceTab !== 'leads'}
+                      active={workspaceSlug === org.slug && !['leads', 'files'].includes(workspaceTab)}
                       icon={FolderKanban}
                     >
                       Workspace
                     </SubItem>
-                    <SubItem
-                      to={`/organisations/${org.slug}?tab=leads`}
-                      active={Boolean(workspaceSlug) && workspaceTab === 'leads'}
-                      icon={Target}
-                    >
-                      Lead tracker
+                    <SubItem to={`/organisations/${org.slug}?tab=files`} active={workspaceSlug === org.slug && workspaceTab === 'files'} icon={FolderOpen}>
+                      Files
+                    </SubItem>
+                    <SubItem to={`/organisations/${org.slug}?tab=leads`} active={workspaceSlug === org.slug && workspaceTab === 'leads'} icon={Target}>
+                      Lead Tracker
                     </SubItem>
                   </div>
                 )}

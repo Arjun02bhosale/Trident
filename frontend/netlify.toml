@@ -5,6 +5,14 @@
 [build.environment]
   NODE_VERSION = "20"
 
+# Netlify Functions (frontend/netlify/functions). send-invitation relays Overload invitation emails
+# through GoDaddy Titan SMTP for the Render API. Its secrets are set in the Netlify UI with the
+# "Functions" scope — never in this file or in VITE_* variables.
+[functions]
+  directory = "netlify/functions"
+  node_bundler = "esbuild"
+  external_node_modules = ["nodemailer"]
+
 # SPA fallback (also provided by public/_redirects)
 [[redirects]]
   from = "/*"
