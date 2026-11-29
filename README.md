@@ -1,18 +1,19 @@
-# Trident — Project Management
+# Overload — Projects, organisations and leads
 
-A project management web app for three organisations — **Rubik's Work**, **Logica Work** and **Neutrinowork** — with an **Admin** role and a **User** role.
+Overload (formerly Trident) runs projects, organisation workspaces and sales leads for **Rubik's Work**, **Logica Work** and **Neutrinowork**. Roles are **per organisation**: the same person can be an admin of one organisation, a plain member of another, and a project admin or a regular member on each project.
 
-- **Admins** create projects in any organisation, create user accounts, and decide which projects each user can open.
-- **Users** see only the projects they've been given, and can edit them: details, tasks (Kanban), PDFs and meetings.
-
-Every permission is enforced on the backend (`verifyToken`, `requireAdmin`, `requireProjectAccess`), not just in the UI.
+- **Organisation admins** see only the organisations they administer. There they create projects, manage people and invitations, and use the organisation workspace (notes, calendar, meetings, todo) and the **lead tracker**.
+- **Members** see only the projects they're on, and work in them: details, todo (Kanban + list), checklist, notes, calendar, meetings and files.
+- Every permission is enforced by the API from the database (`verifyToken`, `requireOrgAdmin`, `requireOrgScope`, `requireProjectAccess`, `requireProjectAdmin`) — hiding a button is never the only check.
 
 ```
 /
-├── backend/    Node + Express REST API, MongoDB (Mongoose), Cloudinary for PDFs
+├── backend/    Node + Express REST API, MongoDB (Mongoose), Cloudinary for files, Resend/SMTP for email
 ├── frontend/   React (Vite), Tailwind + shadcn-style Radix UI, TanStack Query
 └── render.yaml Render Blueprint for the API
 ```
+
+The GitHub repository and internal identifiers (Render service `trident-pm-api`, database names, env vars) keep their original names; only the product shown to people is renamed.
 
 ---
 
@@ -22,22 +23,40 @@ Every permission is enforced on the backend (`verifyToken`, `requireAdmin`, `req
 | --- | --- |
 | Frontend | React 18 + Vite, React Router 6, Axios, TanStack Query 5 |
 | UI | Tailwind CSS, shadcn-style components on Radix UI, lucide-react, framer-motion |
-| Features | @dnd-kit (Kanban), react-big-calendar (meetings), react-hook-form + zod (forms), react-hot-toast |
+| Features | @dnd-kit (task + lead boards), react-big-calendar (calendar, meetings), react-hook-form + zod, react-hot-toast |
 | Backend | Node 18+, Express 4, Mongoose 8, zod validation |
-| Auth | JWT bearer tokens, bcrypt (bcryptjs, 12 rounds) |
-| Security | helmet, CORS allow-list (`CLIENT_URL`), express-rate-limit (global + login) |
-| Files | multer (memory storage) → Cloudinary (`raw` resources). PDF only, 10 MB max |
+| Auth | JWT bearer tokens, bcrypt (bcryptjs, 12 rounds), per-organisation memberships |
+| Security | helmet, CORS allow-list (`CLIENT_URL`), express-rate-limit (global, login, invitation links) |
+| Files | multer (memory) → Cloudinary `raw` + `authenticated`. Any type except executables/scripts, content-sniffed, 10 MB default |
+| Email | Resend HTTP API (works on Render free tier) or any SMTP server via nodemailer |
 | Hosting | Frontend on Netlify, API on Render, DB on MongoDB Atlas |
 
 ### Design
 
-Each organisation has its own colour — saffron for Rubik's Work, cobalt for Logica Work, violet for Neutrinowork — and the interface re-tints to that colour (buttons, focus rings, active tabs, the calendar) while you work inside that organisation's projects. Typography is Bricolage Grotesque for headings and Geist for text. Light and dark themes are both supported (toggle in the top bar; the choice is remembered).
+Each organisation has its own brand colour, stored on the organisation (`organisation.theme`) — **blue** for Rubik's Work, **yellow** for Logica Work, violet for Neutrinowork. While you work inside an organisation the whole interface re-tints to it (buttons, focus rings, active tabs, badges, calendar). Light colours such as yellow get dark text on top and a darker "ink" shade for coloured text, so contrast stays readable in light and dark mode. Typography is Bricolage Grotesque for headings and Geist for text.
+
+---
+
+## Features
+
+| Area | What it does |
+| --- | --- |
+| **Organisation access** | `/organisations` lists only the caller's organisations, each with `myRole`. Other organisations return 404 by URL or API. Admin rights never carry across organisations. |
+| **Project roles** | Project members are `user` or project `admin` (manager). Org admins act as project admins on every project in their org; anyone (including an org admin) can be added as a regular member so they can be assigned work. |
+| **Notes · Calendar · Meetings · Todo** | Available in every project (all members) and in each organisation workspace (org admins only). Same collections, separated by scope: project records have `project`, org records have `organisation` and `project: null`. |
+| **Todo** | Kanban + list, priority, due date, assignee, subtasks, completed-at, "assigned to me" / "created by me" filters. |
+| **Calendar** | Month / week / day / agenda. Events with participants, plus meetings and todo due dates overlaid. |
+| **Meetings** | Schedule, edit, cancel; attendees from authorised members; links with a Join button; upcoming and previous lists. |
+| **Project checklists** | Pick a project type (Website, ERP…) when creating a project; its template loads for review/editing; items are saved per project and track who completed them and when. New types = new template entry. |
+| **Lead tracker** | Per organisation, admins only. Pipeline (drag between New → Contacted → Meeting Scheduled → Proposal Sent → Negotiation → Won/Lost) and table view with inline status, owner, priority, value and follow-up editing. Search, filters, sorting, history and notes per lead. |
+| **Files** | Documents, spreadsheets, slides, images, video, audio, archives. Executables and scripts are refused by extension *and* content; known formats must match their magic bytes. Downloads and previews go through an access-checked endpoint. |
+| **Invitations** | Admins invite by email to an organisation (+ optional projects) with a role. Token links (hashed in the DB, single-use, 7-day expiry); new people register, existing accounts log in and accept. Resend / revoke from Team & access. |
 
 ---
 
 ## Local setup
 
-**Prerequisites:** Node 18+ (20 recommended), a MongoDB Atlas cluster (free tier is fine) or a local MongoDB, and a Cloudinary account (free tier is fine) if you want PDF uploads.
+**Prerequisites:** Node 18+ (20 recommended), MongoDB (Atlas or local), and optionally a Cloudinary account (uploads) and a Resend account (emails).
 
 ### 1. Backend
 
@@ -45,11 +64,16 @@ Each organisation has its own colour — saffron for Rubik's Work, cobalt for Lo
 cd backend
 cp .env.example .env        # then fill in the values (see table below)
 npm install
-npm run seed                # creates the 3 organisations + the default admin
+npm run seed                # organisations, migrations, checklist templates, default admin
 npm run dev                 # http://localhost:5000  (nodemon)
 ```
 
+For local uploads without Cloudinary set `FILE_STORAGE=local` (files go to `backend/uploads/`, git-ignored).
+`npm run seed:demo` (development only) adds three demo accounts that cover the role combinations — see `backend/utils/seedDemo.js`.
+
 Check it's up: `curl http://localhost:5000/health` → `{"status":"ok","db":"connected",...}`
+
+> macOS: port 5000 is often taken by AirPlay Receiver. Use `PORT=5050` and point `VITE_API_URL` at it.
 
 ### 2. Frontend
 
@@ -62,15 +86,23 @@ npm run dev                 # http://localhost:5173
 
 Log in with `ADMIN_EMAIL` / `ADMIN_PASSWORD` from the backend `.env`.
 
-### Seeding
+### Seeding and migrations
 
 `npm run seed` (in `backend/`) is idempotent:
 
-- Upserts the three organisations (by slug: `rubiks-work`, `logica-work`, `neutrinowork`).
-- Creates the default admin from `ADMIN_EMAIL` / `ADMIN_PASSWORD` if no user with that email exists.
-- `npm run seed -- --reset-admin` resets that admin's password back to `ADMIN_PASSWORD` (useful if you're locked out).
+- Upserts the organisations (by slug) and sets their brand theme if none is stored.
+- Runs pending data migrations (see below).
+- Inserts missing checklist templates (`utils/checklistTemplates.js`).
+- Creates the default admin from `ADMIN_EMAIL` / `ADMIN_PASSWORD` (admin of every organisation) if missing. `npm run seed -- --reset-admin` resets its password and restores its admin access.
 
-The server also runs the same seeding on every start, so a fresh database is ready on first boot even if you never run the script.
+The server runs the same steps on every start. `npm run migrate` runs only the migrations.
+
+### Tests
+
+```bash
+cd backend
+npm test          # 30 end-to-end API tests against a throwaway `overload_test` database (local MongoDB)
+```
 
 ---
 
@@ -82,18 +114,21 @@ The server also runs the same seeding on every start, so a fresh database is rea
 | --- | --- | --- | --- |
 | `PORT` | no | `5000` | Render sets this automatically |
 | `NODE_ENV` | no | `production` | Hides internal error details in production |
-| `MONGO_URI` | **yes** | `mongodb+srv://user:pass@cluster.mongodb.net/pm` | MongoDB Atlas connection string |
+| `MONGO_URI` | **yes** | `mongodb+srv://user:pass@cluster.mongodb.net/pm` | MongoDB connection string |
 | `JWT_SECRET` | **yes** | 64+ random chars | `node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"` |
 | `JWT_EXPIRES_IN` | no | `7d` | Token lifetime |
 | `CLIENT_URL` | **yes in prod** | `https://your-site.netlify.app` | CORS allow-list. Comma-separate several origins. No trailing slash |
-| `CLOUDINARY_CLOUD_NAME` | for uploads | `my-cloud` | From the Cloudinary dashboard |
-| `CLOUDINARY_API_KEY` | for uploads | `1234567890` | |
-| `CLOUDINARY_API_SECRET` | for uploads | `abc...` | |
-| `ADMIN_NAME` | no | `Administrator` | Name of the seeded admin |
-| `ADMIN_EMAIL` | for seeding | `admin@yourcompany.com` | Default admin login |
-| `ADMIN_PASSWORD` | for seeding | a strong password | Change it after first login by editing yourself in Team & access |
+| `CLOUDINARY_CLOUD_NAME` / `_API_KEY` / `_API_SECRET` | for uploads | | From the Cloudinary dashboard |
+| `FILE_STORAGE` | no | `cloudinary` | `local` = development only (Render's disk is wiped on deploy) |
+| `UPLOAD_MAX_MB` | no | `10` | Max size per file (1–100). Cloudinary free plan: 10 MB for raw files |
+| `APP_URL` | **yes in prod** | `https://your-site.netlify.app` | Frontend URL used in invitation links. Defaults to the first `CLIENT_URL` |
+| `INVITE_EXPIRY_DAYS` | no | `7` | Invitation lifetime (1–30) |
+| `EMAIL_FROM` | for email | `Overload <invites@yourdomain.com>` | Sender. With Resend, the domain must be verified |
+| `RESEND_API_KEY` | for email | `re_...` | Resend API key (recommended on Render) |
+| `SMTP_HOST` / `SMTP_PORT` / `SMTP_SECURE` / `SMTP_USER` / `SMTP_PASS` | alternative | | Any SMTP server. Render's free tier blocks SMTP ports — use Resend there |
+| `ADMIN_NAME` / `ADMIN_EMAIL` / `ADMIN_PASSWORD` | for seeding | | Default admin (admin of every organisation) |
 
-Without the Cloudinary variables the app still runs; uploads return a clear `503` message.
+Without Cloudinary the app still runs; uploads return a clear `503`. Without an email provider, invitations still work: the admin sees the link and shares it by hand.
 
 ### Frontend (`frontend/.env`)
 
@@ -119,7 +154,7 @@ Deploy the **backend first** (you need its URL for the frontend), then the front
 1. Sign up at <https://cloudinary.com>.
 2. Dashboard → copy **Cloud name**, **API Key**, **API Secret**.
 
-PDFs are stored as `raw` resources under `pm-app/projects/<projectId>/`, so Cloudinary's "PDF delivery" restriction for image-type assets doesn't apply.
+Files are stored as `raw` resources under `pm-app/projects/<projectId>/`. New uploads use Cloudinary's `authenticated` delivery type, so they can only be fetched through a signed URL the API builds after checking project access (files uploaded before Overload keep their original public URL). Cloudinary's free plan limits raw files to 10 MB — raise `UPLOAD_MAX_MB` only if your plan allows bigger files.
 
 ### 3. Backend on Render
 
@@ -127,7 +162,7 @@ PDFs are stored as `raw` resources under `pm-app/projects/<projectId>/`, so Clou
 
 1. Push this repo to GitHub.
 2. Render → **New → Blueprint** → pick the repo. Render reads `render.yaml`.
-3. Fill in the prompted secrets: `MONGO_URI`, `CLIENT_URL` (use a placeholder like `http://localhost:5173` for now), `CLOUDINARY_*`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`. `JWT_SECRET` is generated for you.
+3. Fill in the prompted secrets: `MONGO_URI`, `CLIENT_URL` (use a placeholder like `http://localhost:5173` for now), `APP_URL` (your Netlify URL), `CLOUDINARY_*`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, and for invitation emails `RESEND_API_KEY` + `EMAIL_FROM`. `JWT_SECRET` is generated for you.
 
 **Option B — manual Web Service**
 
@@ -145,7 +180,7 @@ After the first deploy, open `https://<your-service>.onrender.com/health` — yo
 ### 4. Frontend on Netlify
 
 1. Check the backend URL in [`frontend/.env.production`](frontend/.env.production). It defaults to `https://trident-pm-api.onrender.com`; change it if Render gave your service a different URL, then commit and push.
-2. Netlify → **Add new site → Import an existing project** → GitHub → pick `Trident` and the branch to deploy (`main`).
+2. Netlify → **Add new site → Import an existing project** → GitHub → pick the `Trident` repository and the branch to deploy (`main`).
 3. Leave the build settings empty. The root [`netlify.toml`](netlify.toml) already sets base `frontend`, command `npm run build`, publish `dist` and Node 20.
 4. Click **Deploy**. The SPA fallback (`netlify.toml` + `public/_redirects`) makes deep links like `/projects/123` work on refresh.
 
@@ -163,89 +198,166 @@ Render's free instances sleep after ~15 minutes idle; the first request can take
 
 ## Roles and permissions
 
-| Action | Admin | User |
-| --- | --- | --- |
-| See projects | All, in every organisation | Only projects assigned to them |
-| Create / delete projects | ✅ | ❌ |
-| Edit project name, client, description | ✅ | ✅ (assigned only) |
-| Move a project to another organisation | ✅ | ❌ |
-| Tasks, PDFs, meetings (add / edit / delete) | ✅ | ✅ (assigned only) |
-| Create / edit / delete users, grant or revoke access | ✅ | ❌ |
+Roles live in the `memberships` collection (one row per user × organisation: `role` = `admin` | `user`, `status` = `active` | `suspended`). Project membership is `Project.assignedUsers`; project admins are `Project.managers`. `User.role` / `User.organisations` are kept in sync for older clients but are **never** used for permission checks.
 
-Enforced in `backend/middleware/auth.js`:
+| Feature | Organisation admin | Organisation member | Project member |
+| --- | --- | --- | --- |
+| See the organisation | ✅ | ✅ | via membership |
+| Manage the organisation (projects, people, invitations) | ✅ | ❌ | ❌ |
+| Organisation notes / calendar / meetings / todo | ✅ | ❌ | ❌ |
+| Organisation lead tracker | ✅ | ❌ | ❌ |
+| Open projects | all in the org | only assigned | only assigned |
+| Project notes / calendar / meetings / todo / files | ✅ | ✅ (assigned) | ✅ |
+| Tick checklist items | ✅ | ✅ (assigned) | ✅ |
+| Edit checklist items, manage project members | ✅ | project admins only | project admins only |
+| Create / delete projects, move between orgs | ✅ (move needs admin of both) | ❌ | ❌ |
 
-- `verifyToken` — validates the JWT and loads the user from the DB (deleted users are rejected immediately).
-- `requireAdmin` — 403 unless `role === 'admin'`.
-- `requireProjectAccess` — loads `:id`; 404 if missing, 403 unless admin or in `assignedUsers`.
+Rules worth knowing:
 
-Extra rules: task assignees and meeting attendees must have access to the project; removing someone's access unassigns their tasks; admins can't delete themselves or remove their own admin role.
+- An organisation you're not a member of returns **404** (not 403), so it can't be discovered.
+- Only active members of an organisation can be added to its projects; everyone else is invited.
+- Team & access only shows people in organisations you administer, and only those memberships. You can change someone's name, email or password (or delete the account) only if they belong to no organisation you don't manage — otherwise "Delete" just removes them from your organisations.
+- You can't remove your own admin role, and every organisation keeps at least one admin.
+- Org-level todo assignees, meeting attendees, event participants and lead owners must be admins of that organisation (others couldn't see the item).
 
 ---
 
 ## API reference
 
-All endpoints are prefixed with `/api` and (except login) need `Authorization: Bearer <token>`. Errors always look like `{ "error": { "message": "...", "details": [{ "field", "message" }] } }`.
+All endpoints are prefixed with `/api` and (except login and invitation links) need `Authorization: Bearer <token>`. Errors look like `{ "error": { "message": "...", "details": [{ "field", "message" }] } }`.
 
-| Method | Path | Access | Body / query |
+**Auth & organisations**
+
+| Method | Path | Access | Notes |
 | --- | --- | --- | --- |
-| POST | `/auth/login` | public (20 req / 15 min) | `{ email, password }` → `{ token, user }` |
-| GET | `/auth/me` | any | → `{ user }` |
-| GET | `/organisations` | any | → `{ organisations }` |
-| GET | `/users` | admin | → `{ users }` (each with `projects`) |
-| POST | `/users` | admin | `{ name, email, password, role, organisations[], projectIds[]? }` |
-| PATCH | `/users/:id` | admin | any of the above; `password` optional; `projectIds` replaces access |
-| DELETE | `/users/:id` | admin | |
-| GET | `/projects?organisation=<id>` | any | admin: all; user: assigned only. Includes `taskStats` |
-| POST | `/projects` | admin | `{ name, clientName, organisation, description?, assignedUserIds[]? }` |
-| GET | `/projects/:id` | access | includes `taskStats`, `fileCount`, `upcomingMeetings` |
-| PATCH | `/projects/:id` | access | `{ name?, clientName?, description?, organisation? (admin) }` |
-| DELETE | `/projects/:id` | admin | also deletes tasks, meetings and PDFs (Cloudinary too) |
-| POST | `/projects/:id/assign` | admin | `{ userIds: [] }` |
-| DELETE | `/projects/:id/assign/:userId` | admin | |
-| GET / POST | `/projects/:id/tasks` | access | `{ title, description?, status?, assignee?, dueDate?, order? }` |
-| PATCH / DELETE | `/projects/:id/tasks/:taskId` | access | partial task; `status` + `order` for Kanban moves |
-| GET | `/projects/:id/files` | access | |
-| POST | `/projects/:id/files` | access | `multipart/form-data`, field `files` (1–10 PDFs, ≤10 MB each) |
-| DELETE | `/projects/:id/files/:fileId` | access | |
-| GET / POST | `/projects/:id/meetings` | access | `{ title, startTime, endTime, description?, link?, attendees[]? }` |
-| PATCH / DELETE | `/projects/:id/meetings/:meetingId` | access | partial meeting |
+| POST | `/auth/login` | public (20 / 15 min) | → `{ token, user }`; `user.memberships = [{ organisation, role }]` |
+| GET | `/auth/me` | any | → `{ user }` with memberships |
+| GET | `/organisations` | any | only your organisations, each with `myRole` and `theme` |
+| GET | `/organisations/:orgId` | member | |
+| GET | `/organisations/:orgId/members` | org admin | active members with `orgRole` |
+
+**Organisation workspace** (org admin; same shapes as the project routes below)
+
+`/organisations/:orgId/notes`, `/events`, `/meetings`, `/tasks` — `GET`, `POST`, `PATCH /:id`, `DELETE /:id`
+
+**Lead tracker** (org admin)
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| GET | `/organisations/:orgId/leads?q=&status=&owner=&priority=` | |
+| POST | `/organisations/:orgId/leads` | `{ name, companyName?, contactPerson?, email?, phone?, source?, interestedService?, owner?, status?, priority?, value?, expectedCloseDate?, nextFollowUp?, description? }` |
+| GET | `/organisations/:orgId/leads/:leadId` | → `{ lead, activity }` |
+| PATCH | `/organisations/:orgId/leads/:leadId` | any subset; status/owner/priority/value/dates are recorded in history |
+| DELETE | `/organisations/:orgId/leads/:leadId` | |
+| POST | `/organisations/:orgId/leads/:leadId/notes` | `{ message }` |
+
+**Invitations**
+
+| Method | Path | Access | Notes |
+| --- | --- | --- | --- |
+| GET / POST | `/organisations/:orgId/invitations` | org admin | `{ email, role, projectIds? }` → `{ invitation, emailSent, acceptUrl? }` (`acceptUrl` only when the email couldn't be sent) |
+| POST | `/organisations/:orgId/invitations/:id/resend` | org admin | new token + expiry; old link stops working |
+| DELETE | `/organisations/:orgId/invitations/:id` | org admin | revoke |
+| GET | `/invitations/:token` | public (rate-limited) | preview: organisation, role, inviter, expiry, `accountExists` |
+| POST | `/invitations/:token/accept` | logged in as the invited email | |
+| POST | `/invitations/:token/register` | public | `{ name, password }` → `{ token, user }` |
+
+**Users (Team & access)** — any org admin, scoped to organisations they administer
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| GET | `/users` | each with `memberships`, `projects` (+`projectRole`), `manageable` |
+| POST | `/users` | `{ name, email, password, memberships: [{ organisation, role }], projectIds? }` (legacy `role` + `organisations` still accepted) |
+| PATCH | `/users/:id` | any of the above; memberships/projects only change inside your organisations |
+| DELETE | `/users/:id` | removes from your organisations; deletes the account if none are left |
+
+**Projects**
+
+| Method | Path | Access | Notes |
+| --- | --- | --- | --- |
+| GET | `/projects?organisation=<id>` | any | org admins: all projects in their orgs; others: assigned. Each has `myRole`, `taskStats`, `checklistStats` |
+| POST | `/projects` | org admin of `organisation` | `{ name, clientName, organisation, description?, assignedUserIds?, managerIds?, projectType?, checklist? }` |
+| GET / PATCH | `/projects/:id` | project access | moving organisations needs admin of both |
+| DELETE | `/projects/:id` | org admin | also deletes tasks, meetings, notes, events, checklist and files |
+| GET | `/projects/:id/candidates` | project admin | active members of the project's organisation |
+| POST | `/projects/:id/assign` | project admin | `{ userIds, role? }` |
+| PATCH / DELETE | `/projects/:id/assign/:userId` | project admin | `{ role }` / remove |
+| GET / POST | `/projects/:id/tasks` | project access | `{ title, description?, status?, priority?, assignee?, dueDate?, subtasks?, order? }`; `?mine=assigned|created` |
+| PATCH / DELETE | `/projects/:id/tasks/:taskId` | project access | |
+| GET / POST / PATCH / DELETE | `/projects/:id/notes[/:noteId]` | project access | `{ title, content?, pinned? }` |
+| GET / POST / PATCH / DELETE | `/projects/:id/events[/:eventId]` | project access | `{ title, start, end, allDay?, participants?, description? }` |
+| GET / POST / PATCH / DELETE | `/projects/:id/meetings[/:meetingId]` | project access | `{ title, startTime, endTime, link?, attendees?, description? }` |
+| GET | `/projects/:id/checklist` | project access | |
+| POST / DELETE | `/projects/:id/checklist[/:itemId]` | project admin | |
+| PATCH | `/projects/:id/checklist/:itemId` | project access | `done` for everyone; `title`/`order` project admins only |
+| GET / POST | `/projects/:id/files` | project access | `multipart/form-data`, field `files` (1–10 files) |
+| GET | `/projects/:id/files/:fileId/download[?inline=1]` | project access | streams the file; inline only for safe preview types |
+| DELETE | `/projects/:id/files/:fileId` | project access | |
+| GET | `/checklist-templates` | any | |
 | GET | `/health` | public | Render health check |
 
-Task statuses: `To Do`, `In Progress`, `Pending`, `Completed`.
+---
+
+## Database changes
+
+All changes are additive; no existing field was removed or renamed.
+
+| Collection | Change |
+| --- | --- |
+| `memberships` (new) | `user`, `organisation`, `role`, `status`, `addedBy`; unique index on (`user`, `organisation`) |
+| `organisations` | + `theme { primary, foreground, ink }` |
+| `projects` | + `managers` (project admins), `projectType` |
+| `tasks` | `project` now optional; + `organisation`, `priority`, `subtasks[]`, `completedAt`, `createdBy` (exactly one of `project` / `organisation`) |
+| `meetings` | `project` now optional; + `organisation` |
+| `notes`, `calendarevents` (new) | scoped to a project or an organisation; created/updated by |
+| `checklisttemplates`, `checklistitems` (new) | reusable templates; per-project items with `done`, `completedBy`, `completedAt` |
+| `leads`, `leadactivities` (new) | lead fields + pipeline order; history of creation, status moves, field changes and notes |
+| `invitations` (new) | `email`, `organisation`, `role`, `projects`, `tokenHash` (SHA-256), `status`, `expiresAt`, accepted/revoked metadata |
+| `projectfiles` | + `mimeType`, `extension`, `storage`, `deliveryType`; `url` only for legacy public files |
+| `migrations` (new) | which data migrations have run |
+
+**Migrations** (`backend/utils/migrations.js`, run on start and by `npm run migrate`, each once):
+
+1. `2026-11-29-001-organisation-memberships` — old global admins become admins of **every** organisation (they could see all of them before, so nothing is lost); old users become members of their organisations and of the organisation of every project they were on.
+2. `2026-11-29-002-task-scope-defaults` — default `priority`/`subtasks` on existing tasks, `organisation: null` on existing tasks and meetings, file type fields on existing files.
 
 ---
 
 ## How to test it
 
-1. Log in as the admin. You land on **/admin** with the three organisation tiles — switch between them and watch the accent colour change.
-2. **Team & access → Add user**: create a user (password ≥ 8 chars).
-3. Back on **Projects**, pick an organisation → **Create project** and give that user access (or do it later from the card's **⋯ → Manage access**, or from the user's edit dialog).
-4. Open the project:
-   - **Tasks** — add tasks, drag them between columns, switch to **List** and change status inline, filter by assignee.
-   - **Files** — drop in PDFs (try a `.txt` or a >10 MB file to see the rejection), preview, download, delete.
-   - **Meetings** — click a day in the calendar to schedule, click an event to edit or cancel; upcoming meetings show on the right with a **Join** button when there's a link.
-5. Log out and log in as the user. You see only the assigned project, grouped under its organisation, and can edit it — but there's no Create/Delete or Team page. Try opening another project's URL directly: you get "You don't have access".
-6. Toggle dark mode from the top bar.
+1. `npm run seed:demo` in `backend/` (development), then log in as `prasen@demo.test` — admin of Rubik's Work, member of Logica Work. Neutrinowork is not visible, and `/organisations/neutrinowork` is "not found".
+2. Rubik's Work is blue, Logica Work yellow; switch between them and watch the interface re-tint. In Logica Work there's no Create button and the workspace says it's admins-only.
+3. **Create project** → choose *Website Development* → review/edit the checklist → create. Tick items in the **Checklist** tab and see who completed them.
+4. In the project try **Todo** (priority, subtasks), **Notes**, **Calendar** (events plus meetings and due dates), **Meetings** (upcoming / previous) and **Files** (PDF, DOCX, XLSX, images, ZIP, video; an `.exe` is refused).
+5. **Workspace** and **Lead tracker** in the sidebar: add leads, drag them across the pipeline, switch to **Table** and change status / owner / priority / value / follow-up inline — the pipeline follows.
+6. **Team & access → Invite by email**: without an email provider you get the link; open it in a private window, register, and you land in the organisation.
+7. Log in as `uma@demo.test` (member): only assigned projects, no workspace, leads or Team & access; other projects' URLs say "You don't have access".
 
 ### Project structure
 
 ```
 backend/
   config/        env.js, db.js, cloudinary.js
-  models/        User, Organisation, Project, Task, ProjectFile, Meeting
-  middleware/    auth.js (verifyToken, requireAdmin, requireProjectAccess), validate.js, upload.js, error.js
-  controllers/   auth, organisation, user, project, task, file, meeting
-  routes/        auth, organisation, user, project (tasks/files/meetings nested)
-  utils/         schemas.js (zod), seed.js, members.js, token.js, ApiError.js, asyncHandler.js
+  models/        User, Organisation, Membership, Project, Task, Meeting, Note, CalendarEvent,
+                 ChecklistTemplate, ChecklistItem, Lead, LeadActivity, Invitation, ProjectFile, Migration, scope.js
+  middleware/    auth.js (verifyToken, requireOrgMember/Admin, requireOrgScope, requireProjectAccess/Admin),
+                 validate.js, upload.js, error.js
+  controllers/   auth, organisation, user, project, task, meeting, note, event, checklist, lead, invitation, file
+  routes/        auth, organisation, user, project, scoped (shared project/org modules), invitation, checklist
+  utils/         access.js (memberships), storage.js, fileTypes.js, email.js, migrations.js, seed.js,
+                 seedDemo.js, checklistTemplates.js, schemas.js (zod), members.js, scoped.js, token.js, …
+  tests/         api.test.js (node:test end-to-end)
   app.js         Express app (security, routes, errors)
-  server.js      DB connect → seed → listen
+  server.js      DB connect → seed → migrate → listen
 
 frontend/src/
-  api/           axios client (token + 401 + cold-start interceptors) and endpoint modules
-  components/    ui/ (shadcn-style), common/, layout/, projects/, tasks/, meetings/, users/, project-detail/
-  context/       AuthContext, ThemeContext
-  hooks/         TanStack Query hooks per resource, useOrgAccent
-  lib/           utils, constants (statuses, organisation themes)
-  pages/         Login, AdminDashboard, AdminUsers, UserDashboard, ProjectDetail, NotFound
+  api/           axios client and endpoint modules (scope.js = project / organisation scope helpers)
+  components/    ui/, common/, layout/, projects/, project-detail/, tasks/, meetings/, workspace/ (notes, calendar),
+                 leads/, users/
+  context/       AuthContext (per-organisation roles), ThemeContext
+  hooks/         TanStack Query hooks per resource, crud.js factory, useOrgAccent
+  lib/           utils, constants (statuses, priorities, lead pipeline, organisation themes), calendar
+  pages/         Login, AdminDashboard, AdminUsers, UserDashboard, ProjectDetail, OrganisationWorkspace,
+                 AcceptInvite, NotFound
   routes/        ProtectedRoute / PublicOnlyRoute / HomeRedirect
 ```
