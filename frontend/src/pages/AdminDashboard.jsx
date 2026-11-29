@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
-import { FolderPlus, Plus, Search } from 'lucide-react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { FolderKanban, FolderPlus, Plus, Search, Target } from 'lucide-react';
+import { useAuth } from '@/context/AuthContext';
 import { useOrganisations } from '@/hooks/useOrganisations';
 import { useProjects } from '@/hooks/useProjects';
 import { useOrgAccent } from '@/hooks/useOrgAccent';
@@ -14,6 +15,7 @@ import { ProjectFormDialog } from '@/components/projects/ProjectFormDialog';
 import { useProjectActions } from '@/components/projects/useProjectActions';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
 
 function OrgSwitcher({ orgs, activeSlug, counts, onSelect }) {
@@ -40,7 +42,8 @@ function OrgSwitcher({ orgs, activeSlug, counts, onSelect }) {
             <span className="min-w-0 flex-1">
               <span className="block truncate font-display text-base font-semibold">{org.name}</span>
               <span className="block text-xs text-muted-foreground">
-                {counts[org._id] ?? 0} {counts[org._id] === 1 ? 'project' : 'projects'}
+                {counts[org._id] ?? 0} {counts[org._id] === 1 ? 'project' : 'projects'} ·{' '}
+                {org.myRole === 'admin' ? 'Admin' : 'Member'}
               </span>
             </span>
           </button>
@@ -56,9 +59,11 @@ export default function AdminDashboard() {
   const [createOpen, setCreateOpen] = useState(false);
   const actions = useProjectActions();
 
+  const { isOrgAdmin } = useAuth();
   const { data: orgs, isLoading: orgsLoading } = useOrganisations();
   const org = orgs?.find((o) => o.slug === params.get('org')) || orgs?.[0];
-  useOrgAccent(org?.slug);
+  const orgAdmin = isOrgAdmin(org?._id);
+  useOrgAccent(org);
 
   const { data: allProjects } = useProjects();
   const { data: projects, isLoading } = useProjects(org?._id, { enabled: Boolean(org) });
@@ -113,10 +118,13 @@ export default function AdminDashboard() {
 
       {org && (
         <section aria-labelledby="org-heading" className="space-y-5">
-          <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
+          <div className="flex flex-col gap-4 xl:flex-row xl:items-end xl:justify-between">
             <div>
-              <h2 id="org-heading" className="text-2xl font-bold">
+              <h2 id="org-heading" className="flex flex-wrap items-center gap-2 text-2xl font-bold">
                 {org.name}
+                <Badge variant={orgAdmin ? 'org' : 'outline'} className="font-sans">
+                  {orgAdmin ? 'You’re an admin' : 'You’re a member'}
+                </Badge>
               </h2>
               <p className="mt-1 text-sm text-muted-foreground">
                 {projects ? (
@@ -130,8 +138,8 @@ export default function AdminDashboard() {
                 )}
               </p>
             </div>
-            <div className="flex flex-col gap-2 sm:flex-row">
-              <div className="relative sm:w-64">
+            <div className="flex flex-wrap gap-2">
+              <div className="relative w-full sm:w-64">
                 <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
                 <Input
                   value={search}
@@ -141,10 +149,26 @@ export default function AdminDashboard() {
                   aria-label="Search projects"
                 />
               </div>
-              <Button variant="org" onClick={() => setCreateOpen(true)}>
-                <Plus />
-                Create project
-              </Button>
+              {orgAdmin && (
+                <>
+                  <Button variant="outline" asChild>
+                    <Link to={`/organisations/${org.slug}?tab=notes`}>
+                      <FolderKanban />
+                      Workspace
+                    </Link>
+                  </Button>
+                  <Button variant="outline" asChild>
+                    <Link to={`/organisations/${org.slug}?tab=leads`}>
+                      <Target />
+                      Leads
+                    </Link>
+                  </Button>
+                  <Button variant="org" onClick={() => setCreateOpen(true)}>
+                    <Plus />
+                    Create project
+                  </Button>
+                </>
+              )}
             </div>
           </div>
 
@@ -157,8 +181,8 @@ export default function AdminDashboard() {
                   key={project._id}
                   project={project}
                   onEdit={actions.onEdit}
-                  onManageAccess={actions.onManageAccess}
-                  onDelete={actions.onDelete}
+                  onManageAccess={project.myRole === 'admin' ? actions.onManageAccess : undefined}
+                  onDelete={orgAdmin ? actions.onDelete : undefined}
                 />
               ))}
             </div>
@@ -176,20 +200,26 @@ export default function AdminDashboard() {
           ) : (
             <EmptyState
               icon={FolderPlus}
-              title={`${org.name} has no projects yet`}
-              description="Create the first one, then give your team access to it."
+              title={orgAdmin ? `${org.name} has no projects yet` : `No projects for you in ${org.name} yet`}
+              description={
+                orgAdmin
+                  ? 'Create the first one, then give your team access to it.'
+                  : 'An admin of this organisation needs to add you to a project.'
+              }
               action={
-                <Button variant="org" onClick={() => setCreateOpen(true)}>
-                  <Plus />
-                  Create project
-                </Button>
+                orgAdmin && (
+                  <Button variant="org" onClick={() => setCreateOpen(true)}>
+                    <Plus />
+                    Create project
+                  </Button>
+                )
               }
             />
           )}
         </section>
       )}
 
-      <ProjectFormDialog open={createOpen} onOpenChange={setCreateOpen} defaultOrganisationId={org?._id} />
+      {orgAdmin && <ProjectFormDialog open={createOpen} onOpenChange={setCreateOpen} defaultOrganisationId={org?._id} />}
       {actions.dialogs}
     </div>
   );

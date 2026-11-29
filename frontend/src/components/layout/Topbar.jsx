@@ -32,7 +32,7 @@ export function Topbar({ onMenu }) {
 
       {isAdmin && (
         <span className="hidden items-center gap-1.5 rounded-full border bg-card px-2.5 py-1 text-xs font-medium text-muted-foreground sm:inline-flex">
-          <ShieldCheck className="size-3.5 text-org" />
+          <ShieldCheck className="size-3.5 text-org-ink" />
           Admin panel
         </span>
       )}

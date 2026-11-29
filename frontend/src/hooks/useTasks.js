@@ -2,26 +2,25 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
 import { tasksApi } from '@/api/tasks';
 import { getErrorMessage } from '@/lib/utils';
+import { refreshScope, scopeKeyOf } from './scopeKey';
 
-const key = (projectId) => ['tasks', projectId];
+// `scope` = project id, scope key or scope object (project or organisation workspace).
+export const tasksKey = (scope) => ['tasks', scopeKeyOf(scope)];
 
-export function useTasks(projectId) {
-  return useQuery({ queryKey: key(projectId), queryFn: () => tasksApi.list(projectId), enabled: Boolean(projectId) });
+export function useTasks(scope) {
+  const key = scopeKeyOf(scope);
+  return useQuery({ queryKey: tasksKey(scope), queryFn: () => tasksApi.list(key), enabled: Boolean(key) });
 }
 
-function useRefreshProject(projectId) {
+function useRefresh(scope) {
   const qc = useQueryClient();
-  return () => {
-    qc.invalidateQueries({ queryKey: key(projectId) });
-    qc.invalidateQueries({ queryKey: ['project', projectId] });
-    qc.invalidateQueries({ queryKey: ['projects'] });
-  };
+  return () => refreshScope(qc, 'tasks', scope);
 }
 
-export function useCreateTask(projectId) {
-  const refresh = useRefreshProject(projectId);
+export function useCreateTask(scope) {
+  const refresh = useRefresh(scope);
   return useMutation({
-    mutationFn: (data) => tasksApi.create(projectId, data),
+    mutationFn: (data) => tasksApi.create(scopeKeyOf(scope), data),
     onSuccess: () => {
       refresh();
       toast.success('Task added');
@@ -34,37 +33,38 @@ export function useCreateTask(projectId) {
  * Optimistic: the board/list updates instantly and rolls back if the server rejects it.
  * Pass { silent: true } in variables to skip the success toast (used for drag-and-drop).
  */
-export function useUpdateTask(projectId) {
+export function useUpdateTask(scope) {
   const qc = useQueryClient();
-  const refresh = useRefreshProject(projectId);
+  const refresh = useRefresh(scope);
+  const key = tasksKey(scope);
   return useMutation({
-    mutationFn: ({ taskId, data }) => tasksApi.update(projectId, taskId, data),
+    mutationFn: ({ taskId, data }) => tasksApi.update(scopeKeyOf(scope), taskId, data),
     // `previous` may be passed in when the caller already applied the change synchronously (drag-and-drop).
     onMutate: async ({ taskId, data, previous: given }) => {
-      const previous = given ?? qc.getQueryData(key(projectId));
-      await qc.cancelQueries({ queryKey: key(projectId) });
-      qc.setQueryData(key(projectId), (old = []) =>
+      const previous = given ?? qc.getQueryData(key);
+      await qc.cancelQueries({ queryKey: key });
+      qc.setQueryData(key, (old = []) =>
         // Keep the populated assignee object until the server returns the fresh task.
         old.map((t) => (t._id === taskId ? { ...t, ...data, assignee: t.assignee } : t))
       );
       return { previous };
     },
     onError: (err, _vars, ctx) => {
-      if (ctx?.previous) qc.setQueryData(key(projectId), ctx.previous);
+      if (ctx?.previous) qc.setQueryData(key, ctx.previous);
       toast.error(getErrorMessage(err, 'Could not update the task'));
     },
     onSuccess: (task, { silent }) => {
-      qc.setQueryData(key(projectId), (old = []) => old.map((t) => (t._id === task._id ? task : t)));
+      qc.setQueryData(key, (old = []) => old.map((t) => (t._id === task._id ? task : t)));
       if (!silent) toast.success('Task saved');
     },
     onSettled: refresh,
   });
 }
 
-export function useDeleteTask(projectId) {
-  const refresh = useRefreshProject(projectId);
+export function useDeleteTask(scope) {
+  const refresh = useRefresh(scope);
   return useMutation({
-    mutationFn: (taskId) => tasksApi.remove(projectId, taskId),
+    mutationFn: (taskId) => tasksApi.remove(scopeKeyOf(scope), taskId),
     onSuccess: () => {
       refresh();
       toast.success('Task deleted');

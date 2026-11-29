@@ -1,6 +1,7 @@
 const { ZodError } = require('zod');
 const multer = require('multer');
 const env = require('../config/env');
+const { MAX_FILE_SIZE, MAX_FILES_PER_REQUEST } = require('./upload');
 const ApiError = require('../utils/ApiError');
 
 const notFound = (req, res) => {
@@ -32,9 +33,9 @@ const errorHandler = (err, _req, res, _next) => {
     status = 400;
     message =
       err.code === 'LIMIT_FILE_SIZE'
-        ? 'File is too large. The maximum size is 10 MB.'
+        ? `File is too large. The maximum size is ${Math.round(MAX_FILE_SIZE / 1024 / 1024)} MB.`
         : err.code === 'LIMIT_FILE_COUNT'
-          ? 'Too many files. Upload up to 10 PDFs at a time.'
+          ? `Too many files. Upload up to ${MAX_FILES_PER_REQUEST} files at a time.`
           : err.message;
   } else if (err.type === 'entity.parse.failed') {
     status = 400;

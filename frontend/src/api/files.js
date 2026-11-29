@@ -13,5 +13,15 @@ export const filesApi = {
       })
       .then((r) => r.data.files);
   },
+  /** Fetches the bytes through the access-checked API endpoint. */
+  blob: (projectId, fileId, { inline = false } = {}) =>
+    api
+      .get(`/projects/${projectId}/files/${fileId}/download`, {
+        params: inline ? { inline: 1 } : undefined,
+        responseType: 'blob',
+        skipSlowTracking: true,
+        timeout: 5 * 60_000,
+      })
+      .then((r) => r.data),
   remove: (projectId, fileId) => api.delete(`/projects/${projectId}/files/${fileId}`).then((r) => r.data),
 };

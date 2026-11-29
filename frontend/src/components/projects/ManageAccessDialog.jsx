@@ -1,48 +1,62 @@
 import { useEffect, useMemo, useState } from 'react';
 import { UserMinus } from 'lucide-react';
-import { useUsers } from '@/hooks/useUsers';
-import { useAssignUsers, useUnassignUser } from '@/hooks/useProjects';
+import { useAssignUsers, useProjectCandidates, useSetMemberRole, useUnassignUser } from '@/hooks/useProjects';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
+import { Select } from '@/components/ui/input';
 import { MultiSelect } from '@/components/common/MultiSelect';
 import { UserAvatar } from '@/components/common/UserAvatar';
 import { Tooltip } from '@/components/ui/tooltip';
 import { Badge } from '@/components/ui/badge';
 
+/**
+ * Project members and their project role. Candidates are members of the project's organisation;
+ * people outside it need an invitation first (Team & access).
+ */
 export function ManageAccessDialog({ open, onOpenChange, project }) {
-  const { data: users = [] } = useUsers({ enabled: open });
+  const { data: candidates = [] } = useProjectCandidates(project?._id, { enabled: open });
   const assign = useAssignUsers();
   const unassign = useUnassignUser();
+  const setRole = useSetMemberRole();
   const [toAdd, setToAdd] = useState([]);
+  const [addRole, setAddRole] = useState('user');
   const [members, setMembers] = useState([]);
+  const [managers, setManagers] = useState([]);
 
   useEffect(() => {
     if (open) {
       setToAdd([]);
+      setAddRole('user');
       setMembers(project?.assignedUsers || []);
+      setManagers(project?.managers || []);
     }
   }, [open, project]);
 
+  const orgRoleOf = useMemo(() => Object.fromEntries(candidates.map((c) => [c._id, c.orgRole])), [candidates]);
   const memberIds = useMemo(() => new Set(members.map((m) => m._id)), [members]);
   const options = useMemo(
     () =>
-      users
+      candidates
         .filter((u) => !memberIds.has(u._id))
         .map((u) => ({
           value: u._id,
           label: u.name,
-          description: u.role === 'admin' ? `${u.email} · admin` : u.email,
+          description: u.orgRole === 'admin' ? `${u.email} · org admin` : u.email,
           prefix: <UserAvatar user={u} size="xs" />,
         })),
-    [users, memberIds]
+    [candidates, memberIds]
   );
 
   if (!project) return null;
 
+  const apply = (updated) => {
+    setMembers(updated.assignedUsers);
+    setManagers(updated.managers || []);
+  };
+
   const handleAdd = async () => {
     try {
-      const updated = await assign.mutateAsync({ id: project._id, userIds: toAdd });
-      setMembers(updated.assignedUsers);
+      apply(await assign.mutateAsync({ id: project._id, userIds: toAdd, role: addRole }));
       setToAdd([]);
     } catch {
       /* toast shown */
@@ -51,8 +65,15 @@ export function ManageAccessDialog({ open, onOpenChange, project }) {
 
   const handleRemove = async (userId) => {
     try {
-      const updated = await unassign.mutateAsync({ id: project._id, userId });
-      setMembers(updated.assignedUsers);
+      apply(await unassign.mutateAsync({ id: project._id, userId }));
+    } catch {
+      /* toast shown */
+    }
+  };
+
+  const handleRole = async (userId, role) => {
+    try {
+      apply(await setRole.mutateAsync({ id: project._id, userId, role }));
     } catch {
       /* toast shown */
     }
@@ -60,12 +81,12 @@ export function ManageAccessDialog({ open, onOpenChange, project }) {
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className="sm:max-w-xl">
         <DialogHeader>
           <DialogTitle>Manage access</DialogTitle>
           <DialogDescription>
-            People you add can open <span className="font-medium text-foreground">{project.name}</span> and edit its
-            tasks, files and meetings.
+            Members can open <span className="font-medium text-foreground">{project.name}</span> and work on its todo,
+            checklist, notes, calendar, meetings and files. Project admins can also manage members.
           </DialogDescription>
         </DialogHeader>
 
@@ -75,10 +96,14 @@ export function ManageAccessDialog({ open, onOpenChange, project }) {
               options={options}
               value={toAdd}
               onChange={setToAdd}
-              placeholder="Add people"
-              emptyText="Everyone already has access."
+              placeholder="Add people from this organisation"
+              emptyText="Everyone in the organisation already has access."
             />
           </div>
+          <Select value={addRole} onChange={(e) => setAddRole(e.target.value)} className="sm:w-36" aria-label="Role for new members">
+            <option value="user">Member</option>
+            <option value="admin">Project admin</option>
+          </Select>
           <Button variant="org" onClick={handleAdd} disabled={!toAdd.length} loading={assign.isPending}>
             Give access
           </Button>
@@ -90,7 +115,7 @@ export function ManageAccessDialog({ open, onOpenChange, project }) {
           </p>
           {members.length === 0 ? (
             <p className="rounded-lg border border-dashed px-4 py-6 text-center text-sm text-muted-foreground">
-              Only admins can see this project right now.
+              Only organisation admins can see this project right now.
             </p>
           ) : (
             <ul className="scrollbar-thin max-h-72 divide-y overflow-y-auto rounded-lg border">
@@ -99,10 +124,20 @@ export function ManageAccessDialog({ open, onOpenChange, project }) {
                   <UserAvatar user={m} size="sm" />
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-medium">
-                      {m.name} {m.role === 'admin' && <Badge className="ml-1">Admin</Badge>}
+                      {m.name} {orgRoleOf[m._id] === 'admin' && <Badge className="ml-1">Org admin</Badge>}
                     </p>
                     <p className="truncate text-xs text-muted-foreground">{m.email}</p>
                   </div>
+                  <Select
+                    value={managers.includes(m._id) ? 'admin' : 'user'}
+                    onChange={(e) => handleRole(m._id, e.target.value)}
+                    disabled={setRole.isPending}
+                    aria-label={`Project role of ${m.name}`}
+                    className="h-8 w-[136px] text-xs"
+                  >
+                    <option value="user">Member</option>
+                    <option value="admin">Project admin</option>
+                  </Select>
                   <Tooltip content="Remove access">
                     <Button
                       variant="ghost"

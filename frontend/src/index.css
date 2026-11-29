@@ -27,13 +27,16 @@
     --radius: 0.75rem;
 
     /* Organisation identities */
-    --org-rubiks: 38 92% 50%;
-    --org-logica: 222 88% 55%;
+    --org-rubiks: 221 83% 53%;
+    --org-logica: 45 96% 53%;
     --org-neutrino: 258 84% 63%;
 
-    /* Active accent — re-tinted per organisation at runtime */
+    /* Active accent — re-tinted per organisation at runtime.
+       --org: fills and borders · --org-foreground: text on --org · --org-ink-light: accent text on
+       light surfaces (light brand colours like yellow need a darker shade to stay readable). */
     --org: 233 62% 56%;
     --org-foreground: 0 0% 100%;
+    --org-ink-light: 233 62% 50%;
 
     /* Task statuses */
     --status-todo: 222 12% 56%;
@@ -71,6 +74,20 @@
 
   * {
     @apply border-border;
+  }
+
+  /* Derived per element so a subtree that re-tints --org (orgVars) gets a matching ink colour.
+     In dark mode the brand colour itself reads well as text. */
+  *,
+  ::before,
+  ::after {
+    --org-ink: var(--org-ink-light);
+  }
+  .dark,
+  .dark *,
+  .dark ::before,
+  .dark ::after {
+    --org-ink: var(--org);
   }
 
   html {
@@ -225,4 +242,14 @@
 .rbc-agenda-date-cell,
 .rbc-agenda-time-cell {
   @apply text-xs text-muted-foreground;
+}
+/* Calendar item kinds: events use the org colour, meetings a tinted outline, todo due dates muted. */
+.rbc-event.rbc-kind-meeting {
+  background: hsl(var(--org) / 0.16);
+  color: hsl(var(--foreground));
+  box-shadow: inset 3px 0 0 hsl(var(--org));
+}
+.rbc-event.rbc-kind-task {
+  background: hsl(var(--muted));
+  color: hsl(var(--muted-foreground));
 }

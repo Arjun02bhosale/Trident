@@ -1,13 +1,17 @@
 const env = require('./config/env');
 const connectDB = require('./config/db');
 const app = require('./app');
-const { seedOrganisations, seedAdmin } = require('./utils/seed');
+const { seedOrganisations, seedAdmin, seedChecklistTemplates } = require('./utils/seed');
+const { runMigrations } = require('./utils/migrations');
 
 async function start() {
   try {
     await connectDB();
-    // First-run safety net: the three organisations (and the env admin) always exist.
+    // First-run safety net: the organisations (and the env admin) always exist, and data migrations
+    // (old global roles → per-organisation memberships) have run before the first request.
     await seedOrganisations();
+    await runMigrations();
+    await seedChecklistTemplates();
     await seedAdmin();
 
     const server = app.listen(env.port, () => {

@@ -1,5 +1,20 @@
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, CalendarDays, FileText, LayoutDashboard, ListTodo, Lock, MoreHorizontal, Pencil, SearchX, Trash2, UserPlus } from 'lucide-react';
+import {
+  ArrowLeft,
+  CalendarRange,
+  CheckSquare,
+  FileText,
+  LayoutDashboard,
+  ListTodo,
+  Lock,
+  MoreHorizontal,
+  NotebookPen,
+  Pencil,
+  SearchX,
+  Trash2,
+  UserPlus,
+  Video,
+} from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { useProject } from '@/hooks/useProjects';
 import { useOrgAccent } from '@/hooks/useOrgAccent';
@@ -22,8 +37,13 @@ import { OverviewTab } from '@/components/project-detail/OverviewTab';
 import { TasksTab } from '@/components/project-detail/TasksTab';
 import { FilesTab } from '@/components/project-detail/FilesTab';
 import { MeetingsTab } from '@/components/project-detail/MeetingsTab';
+import { ChecklistTab } from '@/components/project-detail/ChecklistTab';
+import { NotesPanel } from '@/components/workspace/NotesPanel';
+import { CalendarPanel } from '@/components/workspace/CalendarPanel';
+import { Badge } from '@/components/ui/badge';
+import { projectScope } from '@/api/scope';
 
-const TABS = ['overview', 'tasks', 'files', 'meetings'];
+const TABS = ['overview', 'tasks', 'checklist', 'notes', 'calendar', 'meetings', 'files'];
 
 function DetailSkeleton() {
   return (
@@ -47,13 +67,13 @@ function DetailSkeleton() {
 
 export default function ProjectDetailPage() {
   const { id } = useParams();
-  const { isAdmin } = useAuth();
+  const { isAdmin, isOrgAdmin } = useAuth();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const tab = TABS.includes(params.get('tab')) ? params.get('tab') : 'overview';
 
   const { data: project, isLoading, error } = useProject(id);
-  useOrgAccent(project?.organisation?.slug);
+  useOrgAccent(project?.organisation);
 
   const actions = useProjectActions({
     onDeleted: (p) => navigate(`/admin?org=${p.organisation?.slug || ''}`, { replace: true }),
@@ -61,6 +81,9 @@ export default function ProjectDetailPage() {
 
   const backTo = isAdmin ? `/admin?org=${project?.organisation?.slug || ''}` : '/projects';
   const backLabel = isAdmin ? project?.organisation?.name || 'Projects' : 'My projects';
+  // Roles come from the API for this project: org admins and project managers are 'admin'.
+  const projectAdmin = project?.myRole === 'admin';
+  const orgAdmin = isOrgAdmin(project?.organisation?._id);
   const goTo = (t) => setParams({ tab: t }, { replace: true });
 
   if (isLoading) return <DetailSkeleton />;
@@ -90,7 +113,10 @@ export default function ProjectDetailPage() {
     tasks: project.taskStats?.total ?? 0,
     files: project.fileCount ?? 0,
     meetings: project.upcomingMeetings ?? 0,
+    notes: project.noteCount ?? 0,
+    checklist: project.checklistStats?.total ? `${project.checklistStats.done}/${project.checklistStats.total}` : 0,
   };
+  const scope = projectScope(project);
 
   return (
     <div className="space-y-6">
@@ -103,10 +129,15 @@ export default function ProjectDetailPage() {
         <div className="flex min-w-0 items-start gap-4">
           <OrgGlyph organisation={project.organisation} size="lg" className="hidden sm:inline-flex" />
           <div className="min-w-0">
-            <h1 className="break-words text-3xl font-bold sm:text-4xl">{project.name}</h1>
+            <h1 className="flex flex-wrap items-center gap-x-3 gap-y-1 break-words text-3xl font-bold sm:text-4xl">
+              {project.name}
+              <Badge variant={projectAdmin ? 'org' : 'outline'} className="font-sans">
+                {projectAdmin ? 'Project admin' : 'Member'}
+              </Badge>
+            </h1>
             <p className="mt-1.5 text-muted-foreground">
               For <span className="font-medium text-foreground">{project.clientName}</span> in{' '}
-              <span className="font-medium text-org">{project.organisation?.name}</span>, created {formatDate(project.createdAt)}
+              <span className="font-medium text-org-ink">{project.organisation?.name}</span>, created {formatDate(project.createdAt)}
             </p>
           </div>
         </div>
@@ -117,7 +148,7 @@ export default function ProjectDetailPage() {
             <Pencil />
             Edit
           </Button>
-          {isAdmin && (
+          {projectAdmin && (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button variant="outline" size="icon" aria-label="More project actions">
@@ -129,11 +160,15 @@ export default function ProjectDetailPage() {
                   <UserPlus />
                   Manage access
                 </DropdownMenuItem>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem destructive onSelect={() => actions.onDelete(project)}>
-                  <Trash2 />
-                  Delete project
-                </DropdownMenuItem>
+                {orgAdmin && (
+                  <>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem destructive onSelect={() => actions.onDelete(project)}>
+                      <Trash2 />
+                      Delete project
+                    </DropdownMenuItem>
+                  </>
+                )}
               </DropdownMenuContent>
             </DropdownMenu>
           )}
@@ -148,18 +183,32 @@ export default function ProjectDetailPage() {
           </TabsTrigger>
           <TabsTrigger value="tasks">
             <ListTodo />
-            Tasks
+            Todo
             <Count n={counts.tasks} />
+          </TabsTrigger>
+          <TabsTrigger value="checklist">
+            <CheckSquare />
+            Checklist
+            <Count n={counts.checklist} />
+          </TabsTrigger>
+          <TabsTrigger value="notes">
+            <NotebookPen />
+            Notes
+            <Count n={counts.notes} />
+          </TabsTrigger>
+          <TabsTrigger value="calendar">
+            <CalendarRange />
+            Calendar
+          </TabsTrigger>
+          <TabsTrigger value="meetings">
+            <Video />
+            Meetings
+            <Count n={counts.meetings} />
           </TabsTrigger>
           <TabsTrigger value="files">
             <FileText />
             Files
             <Count n={counts.files} />
-          </TabsTrigger>
-          <TabsTrigger value="meetings">
-            <CalendarDays />
-            Meetings
-            <Count n={counts.meetings} />
           </TabsTrigger>
         </TabsList>
 
@@ -167,18 +216,27 @@ export default function ProjectDetailPage() {
           <OverviewTab
             project={project}
             onEdit={() => actions.onEdit(project)}
-            onManageAccess={() => actions.onManageAccess(project)}
+            onManageAccess={projectAdmin ? () => actions.onManageAccess(project) : undefined}
             onGoTo={goTo}
           />
         </TabsContent>
         <TabsContent value="tasks">
-          <TasksTab project={project} />
+          <TasksTab scope={scope} />
+        </TabsContent>
+        <TabsContent value="checklist">
+          <ChecklistTab project={project} />
+        </TabsContent>
+        <TabsContent value="notes">
+          <NotesPanel scope={scope} />
+        </TabsContent>
+        <TabsContent value="calendar">
+          <CalendarPanel scope={scope} />
+        </TabsContent>
+        <TabsContent value="meetings">
+          <MeetingsTab scope={scope} />
         </TabsContent>
         <TabsContent value="files">
           <FilesTab project={project} />
-        </TabsContent>
-        <TabsContent value="meetings">
-          <MeetingsTab project={project} />
         </TabsContent>
       </Tabs>
 

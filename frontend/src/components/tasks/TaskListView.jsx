@@ -5,7 +5,7 @@ import { cn } from '@/lib/utils';
 import { UserAvatar } from '@/components/common/UserAvatar';
 import { Button } from '@/components/ui/button';
 import { Tooltip } from '@/components/ui/tooltip';
-import { DueDate } from './TaskCard';
+import { DueDate, PriorityTag, SubtaskCount } from './TaskCard';
 
 function StatusSelect({ task, onChange }) {
   const meta = STATUS_META[task.status];
@@ -44,6 +44,7 @@ export function TaskListView({ tasks, onOpen, onDelete, onStatusChange }) {
           <tr className="border-b bg-muted/40 text-left text-xs text-muted-foreground">
             <th className="px-4 py-3 font-medium">Task</th>
             <th className="px-4 py-3 font-medium">Status</th>
+            <th className="px-4 py-3 font-medium">Priority</th>
             <th className="px-4 py-3 font-medium">Assignee</th>
             <th className="px-4 py-3 font-medium">Due</th>
             <th className="w-24 px-4 py-3" />
@@ -62,6 +63,12 @@ export function TaskListView({ tasks, onOpen, onDelete, onStatusChange }) {
               </td>
               <td className="px-4 py-3">
                 <StatusSelect task={task} onChange={onStatusChange} />
+              </td>
+              <td className="px-4 py-3">
+                <div className="flex items-center gap-1.5">
+                  <PriorityTag priority={task.priority} />
+                  <SubtaskCount subtasks={task.subtasks} />
+                </div>
               </td>
               <td className="px-4 py-3">
                 {task.assignee ? (
@@ -101,6 +108,7 @@ export function TaskListView({ tasks, onOpen, onDelete, onStatusChange }) {
             <button onClick={() => onOpen(task)} className="min-w-0 flex-1 text-left">
               <p className={cn('font-medium', task.status === 'Completed' && 'text-muted-foreground line-through')}>{task.title}</p>
               <div className="mt-2 flex flex-wrap items-center gap-2">
+                <PriorityTag priority={task.priority} />
                 <DueDate date={task.dueDate} completed={task.status === 'Completed'} />
                 {task.assignee && <UserAvatar user={task.assignee} size="xs" />}
               </div>

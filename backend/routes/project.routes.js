@@ -1,48 +1,50 @@
 const { Router } = require('express');
 const validate = require('../middleware/validate');
-const { verifyToken, requireAdmin, requireProjectAccess } = require('../middleware/auth');
-const { uploadPdfs, MAX_FILES_PER_REQUEST } = require('../middleware/upload');
+const { verifyToken, requireProjectAccess, requireProjectAdmin } = require('../middleware/auth');
+const { uploadFiles, MAX_FILES_PER_REQUEST } = require('../middleware/upload');
 const schemas = require('../utils/schemas');
 const projects = require('../controllers/project.controller');
-const tasks = require('../controllers/task.controller');
 const files = require('../controllers/file.controller');
-const meetings = require('../controllers/meeting.controller');
+const checklist = require('../controllers/checklist.controller');
+const scopedModules = require('./scoped.routes');
 
 const router = Router();
 
 router.use(verifyToken);
 
 // ---- Projects ----
+// Create: admins of the target organisation (checked in the controller, the org is in the body).
 router.get('/', validate({ query: schemas.projectListQuery }), projects.listProjects);
-router.post('/', requireAdmin, validate({ body: schemas.projectCreate }), projects.createProject);
+router.post('/', validate({ body: schemas.projectCreate }), projects.createProject);
 router.get('/:id', requireProjectAccess, projects.getProject);
 router.patch('/:id', requireProjectAccess, validate({ body: schemas.projectUpdate }), projects.updateProject);
-router.delete('/:id', requireAdmin, requireProjectAccess, projects.deleteProject);
+router.delete('/:id', requireProjectAccess, projects.deleteProject); // org admins only (checked in controller)
 
-// ---- Access ----
-router.post('/:id/assign', requireAdmin, requireProjectAccess, validate({ body: schemas.assign }), projects.assignUsers);
-router.delete('/:id/assign/:userId', requireAdmin, requireProjectAccess, projects.unassignUser);
+// ---- Members (project admins = org admins + project managers) ----
+router.get('/:id/candidates', requireProjectAccess, requireProjectAdmin, projects.listCandidates);
+router.post('/:id/assign', requireProjectAccess, requireProjectAdmin, validate({ body: schemas.assign }), projects.assignUsers);
+router.patch(
+  '/:id/assign/:userId',
+  requireProjectAccess,
+  requireProjectAdmin,
+  validate({ body: schemas.memberRole }),
+  projects.setMemberRole
+);
+router.delete('/:id/assign/:userId', requireProjectAccess, requireProjectAdmin, projects.unassignUser);
 
-// ---- Tasks ----
-router.get('/:id/tasks', requireProjectAccess, tasks.listTasks);
-router.post('/:id/tasks', requireProjectAccess, validate({ body: schemas.taskCreate }), tasks.createTask);
-router.patch('/:id/tasks/:taskId', requireProjectAccess, validate({ body: schemas.taskUpdate }), tasks.updateTask);
-router.delete('/:id/tasks/:taskId', requireProjectAccess, tasks.deleteTask);
-
-// ---- Files (PDF only) ----
+// ---- Files (any type except executables) ----
 router.get('/:id/files', requireProjectAccess, files.listFiles);
-router.post('/:id/files', requireProjectAccess, uploadPdfs.array('files', MAX_FILES_PER_REQUEST), files.uploadFiles);
+router.post('/:id/files', requireProjectAccess, uploadFiles.array('files', MAX_FILES_PER_REQUEST), files.uploadFiles);
+router.get('/:id/files/:fileId/download', requireProjectAccess, files.downloadFile);
 router.delete('/:id/files/:fileId', requireProjectAccess, files.deleteFile);
 
-// ---- Meetings ----
-router.get('/:id/meetings', requireProjectAccess, meetings.listMeetings);
-router.post('/:id/meetings', requireProjectAccess, validate({ body: schemas.meetingCreate }), meetings.createMeeting);
-router.patch(
-  '/:id/meetings/:meetingId',
-  requireProjectAccess,
-  validate({ body: schemas.meetingUpdate }),
-  meetings.updateMeeting
-);
-router.delete('/:id/meetings/:meetingId', requireProjectAccess, meetings.deleteMeeting);
+// ---- Checklist ----
+router.get('/:id/checklist', requireProjectAccess, checklist.listItems);
+router.post('/:id/checklist', requireProjectAccess, requireProjectAdmin, validate({ body: schemas.checklistItemCreate }), checklist.createItem);
+router.patch('/:id/checklist/:itemId', requireProjectAccess, validate({ body: schemas.checklistItemUpdate }), checklist.updateItem);
+router.delete('/:id/checklist/:itemId', requireProjectAccess, requireProjectAdmin, checklist.deleteItem);
+
+// ---- Tasks (Todo), meetings, notes, calendar events ----
+router.use('/:id', scopedModules(requireProjectAccess));
 
 module.exports = router;

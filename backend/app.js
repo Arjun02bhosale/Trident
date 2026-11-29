@@ -12,6 +12,8 @@ const authRoutes = require('./routes/auth.routes');
 const organisationRoutes = require('./routes/organisation.routes');
 const userRoutes = require('./routes/user.routes');
 const projectRoutes = require('./routes/project.routes');
+const invitationRoutes = require('./routes/invitation.routes');
+const checklistRoutes = require('./routes/checklist.routes');
 
 const app = express();
 
@@ -32,7 +34,7 @@ app.use(
 );
 app.use(compression());
 app.use(express.json({ limit: '1mb' }));
-app.use(morgan(env.isProduction ? 'combined' : 'dev'));
+if (env.nodeEnv !== 'test') app.use(morgan(env.isProduction ? 'combined' : 'dev'));
 
 // Health check (used by Render and by the frontend's "server waking up" probe).
 const health = (_req, res) => {
@@ -61,6 +63,8 @@ app.use('/api/auth', authRoutes);
 app.use('/api/organisations', organisationRoutes);
 app.use('/api/users', userRoutes);
 app.use('/api/projects', projectRoutes);
+app.use('/api/invitations', invitationRoutes);
+app.use('/api/checklist-templates', checklistRoutes);
 
 app.use(notFound);
 app.use(errorHandler);

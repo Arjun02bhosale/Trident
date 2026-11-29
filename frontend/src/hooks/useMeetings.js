@@ -1,58 +1,23 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import toast from 'react-hot-toast';
 import { meetingsApi } from '@/api/meetings';
-import { getErrorMessage } from '@/lib/utils';
+import { makeScopedHooks } from './crud';
 
-const key = (projectId) => ['meetings', projectId];
+const meetings = makeScopedHooks('meetings', meetingsApi, {
+  create: { success: 'Meeting scheduled', error: 'Could not schedule the meeting' },
+  update: { success: 'Meeting saved', error: 'Could not save the meeting' },
+  remove: { success: 'Meeting cancelled', error: 'Could not cancel the meeting' },
+});
 
-export function useMeetings(projectId) {
-  return useQuery({
-    queryKey: key(projectId),
-    queryFn: () => meetingsApi.list(projectId),
-    enabled: Boolean(projectId),
-  });
-}
-
-function useRefresh(projectId) {
-  const qc = useQueryClient();
-  return () => {
-    qc.invalidateQueries({ queryKey: key(projectId) });
-    qc.invalidateQueries({ queryKey: ['project', projectId] });
+// `scope` = project id, scope key or scope object.
+export const useMeetings = meetings.useList;
+export const useCreateMeeting = meetings.useCreate;
+const useUpdate = meetings.useUpdate;
+/** Variables: { meetingId, data } (kept from the original API). */
+export function useUpdateMeeting(scope) {
+  const m = useUpdate(scope);
+  return {
+    ...m,
+    mutate: ({ meetingId, data }, opts) => m.mutate({ id: meetingId, data }, opts),
+    mutateAsync: ({ meetingId, data }, opts) => m.mutateAsync({ id: meetingId, data }, opts),
   };
 }
-
-export function useCreateMeeting(projectId) {
-  const refresh = useRefresh(projectId);
-  return useMutation({
-    mutationFn: (data) => meetingsApi.create(projectId, data),
-    onSuccess: () => {
-      refresh();
-      toast.success('Meeting scheduled');
-    },
-    onError: (err) => toast.error(getErrorMessage(err, 'Could not schedule the meeting')),
-  });
-}
-
-export function useUpdateMeeting(projectId) {
-  const refresh = useRefresh(projectId);
-  return useMutation({
-    mutationFn: ({ meetingId, data }) => meetingsApi.update(projectId, meetingId, data),
-    onSuccess: () => {
-      refresh();
-      toast.success('Meeting saved');
-    },
-    onError: (err) => toast.error(getErrorMessage(err, 'Could not save the meeting')),
-  });
-}
-
-export function useDeleteMeeting(projectId) {
-  const refresh = useRefresh(projectId);
-  return useMutation({
-    mutationFn: (meetingId) => meetingsApi.remove(projectId, meetingId),
-    onSuccess: () => {
-      refresh();
-      toast.success('Meeting cancelled');
-    },
-    onError: (err) => toast.error(getErrorMessage(err, 'Could not cancel the meeting')),
-  });
-}
+export const useDeleteMeeting = meetings.useDelete;

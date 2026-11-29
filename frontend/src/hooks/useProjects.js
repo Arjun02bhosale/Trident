@@ -70,10 +70,30 @@ export function useDeleteProject() {
   });
 }
 
+export function useProjectCandidates(id, { enabled = true } = {}) {
+  return useQuery({
+    queryKey: ['project-candidates', id],
+    queryFn: () => projectsApi.candidates(id),
+    enabled: Boolean(id) && enabled,
+  });
+}
+
+export function useSetMemberRole() {
+  const invalidate = useInvalidateProjects();
+  return useMutation({
+    mutationFn: ({ id, userId, role }) => projectsApi.setRole(id, userId, role),
+    onSuccess: (project) => {
+      invalidate(project._id);
+      toast.success('Role updated');
+    },
+    onError: onError('Could not change the role'),
+  });
+}
+
 export function useAssignUsers() {
   const invalidate = useInvalidateProjects();
   return useMutation({
-    mutationFn: ({ id, userIds }) => projectsApi.assign(id, userIds),
+    mutationFn: ({ id, userIds, role }) => projectsApi.assign(id, userIds, role),
     onSuccess: (project) => {
       invalidate(project._id);
       toast.success('Access granted');

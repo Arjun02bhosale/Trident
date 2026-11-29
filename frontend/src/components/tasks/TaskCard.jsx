@@ -2,8 +2,9 @@ import { forwardRef } from 'react';
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { isPast, isToday } from 'date-fns';
-import { CalendarClock, MoreHorizontal, Pencil, Trash2 } from 'lucide-react';
+import { CalendarClock, ListChecks, MoreHorizontal, Pencil, Trash2 } from 'lucide-react';
 import { cn, formatDate } from '@/lib/utils';
+import { PRIORITY_META } from '@/lib/constants';
 import { UserAvatar } from '@/components/common/UserAvatar';
 import { Button } from '@/components/ui/button';
 import {
@@ -13,6 +14,32 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+
+export function PriorityTag({ priority = 'Medium', className }) {
+  const meta = PRIORITY_META[priority] || PRIORITY_META.Medium;
+  return (
+    <span className={cn('inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium', meta.badge, className)}>
+      <span className={cn('size-1.5 rounded-full', meta.dot)} />
+      {priority}
+    </span>
+  );
+}
+
+export function SubtaskCount({ subtasks = [] }) {
+  if (!subtasks.length) return null;
+  const done = subtasks.filter((s) => s.done).length;
+  return (
+    <span
+      className={cn(
+        'inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium',
+        done === subtasks.length ? 'bg-status-done/10 text-status-done' : 'bg-muted text-muted-foreground'
+      )}
+    >
+      <ListChecks className="size-3" />
+      {done}/{subtasks.length}
+    </span>
+  );
+}
 
 export function DueDate({ date, completed }) {
   if (!date) return null;
@@ -85,12 +112,12 @@ export const TaskCardView = forwardRef(function TaskCardView(
         )}
       </div>
       {task.description && <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">{task.description}</p>}
-      {(task.dueDate || task.assignee) && (
-        <div className="mt-3 flex items-center justify-between gap-2">
-          <DueDate date={task.dueDate} completed={task.status === 'Completed'} />
-          {task.assignee ? <UserAvatar user={task.assignee} size="xs" withTooltip className="ml-auto" /> : <span />}
-        </div>
-      )}
+      <div className="mt-3 flex items-center gap-1.5">
+        {task.priority && task.priority !== 'Medium' && <PriorityTag priority={task.priority} />}
+        <DueDate date={task.dueDate} completed={task.status === 'Completed'} />
+        <SubtaskCount subtasks={task.subtasks} />
+        {task.assignee && <UserAvatar user={task.assignee} size="xs" withTooltip className="ml-auto" />}
+      </div>
     </div>
   );
 });

@@ -12,26 +12,47 @@ if (isCloudinaryConfigured) {
     api_secret: env.cloudinary.apiSecret,
     secure: true,
   });
-} else {
-  console.warn('[cloudinary] Not configured — PDF uploads will be rejected until CLOUDINARY_* env vars are set.');
+} else if (env.fileStorage === 'cloudinary') {
+  console.warn('[cloudinary] Not configured — uploads will be rejected until CLOUDINARY_* env vars are set.');
 }
 
 /**
- * Upload a PDF buffer to Cloudinary as a "raw" resource (raw keeps PDFs downloadable
- * without the image-delivery restrictions Cloudinary applies to PDFs by default).
+ * Upload a buffer to Cloudinary as a "raw" resource (any file type, kept byte-for-byte).
+ * `type: 'authenticated'` means the file can only be fetched through a signed URL, which the API
+ * generates after checking the caller's project access.
  */
-function uploadPdfBuffer(buffer, { folder, publicId }) {
+function uploadRawBuffer(buffer, { folder, publicId, type = 'authenticated' }) {
   return new Promise((resolve, reject) => {
     const stream = cloudinary.uploader.upload_stream(
-      { resource_type: 'raw', folder, public_id: publicId, overwrite: false },
+      { resource_type: 'raw', type, folder, public_id: publicId, overwrite: false },
       (error, result) => (error ? reject(error) : resolve(result))
     );
     stream.end(buffer);
   });
 }
 
-function deleteRawAsset(publicId) {
-  return cloudinary.uploader.destroy(publicId, { resource_type: 'raw' });
+// Kept for backward compatibility with any code that still imports it.
+const uploadPdfBuffer = (buffer, opts) => uploadRawBuffer(buffer, { ...opts, type: 'upload' });
+
+function deleteRawAsset(publicId, type = 'upload') {
+  return cloudinary.uploader.destroy(publicId, { resource_type: 'raw', type, invalidate: true });
 }
 
-module.exports = { cloudinary, isCloudinaryConfigured, uploadPdfBuffer, deleteRawAsset };
+/** Signed delivery URL for an authenticated raw asset (or the plain URL for legacy public ones). */
+function deliveryUrl(publicId, type = 'upload') {
+  return cloudinary.url(publicId, {
+    resource_type: 'raw',
+    type,
+    secure: true,
+    sign_url: type === 'authenticated',
+  });
+}
+
+module.exports = {
+  cloudinary,
+  isCloudinaryConfigured,
+  uploadRawBuffer,
+  uploadPdfBuffer,
+  deleteRawAsset,
+  deliveryUrl,
+};

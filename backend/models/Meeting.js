@@ -1,8 +1,8 @@
 const { Schema, model } = require('mongoose');
+const { applyScope } = require('./scope');
 
 const meetingSchema = new Schema(
   {
-    project: { type: Schema.Types.ObjectId, ref: 'Project', required: true, index: true },
     title: { type: String, required: true, trim: true, maxlength: 200 },
     description: { type: String, default: '', maxlength: 5000 },
     startTime: { type: Date, required: true },
@@ -13,6 +13,8 @@ const meetingSchema = new Schema(
   },
   { timestamps: true }
 );
+
+applyScope(meetingSchema);
 
 meetingSchema.set('toJSON', { versionKey: false });
 

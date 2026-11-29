@@ -1,4 +1,4 @@
-# Render Blueprint — deploys the API as a Web Service from the /backend folder.
+# Render Blueprint — deploys the Overload API as a Web Service from the /backend folder.
 # Secrets marked `sync: false` must be filled in on the Render dashboard.
 services:
   - type: web
@@ -34,4 +34,15 @@ services:
       - key: ADMIN_EMAIL
         sync: false
       - key: ADMIN_PASSWORD
+        sync: false
+      # Overload additions
+      - key: APP_URL
+        sync: false
+      - key: UPLOAD_MAX_MB
+        value: "10"
+      - key: INVITE_EXPIRY_DAYS
+        value: "7"
+      - key: EMAIL_FROM
+        sync: false
+      - key: RESEND_API_KEY
         sync: false
