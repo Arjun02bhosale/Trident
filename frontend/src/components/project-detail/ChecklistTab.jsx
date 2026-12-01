@@ -9,7 +9,7 @@ import {
 } from '@/hooks/useChecklist';
 import { cn, formatDate } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { Input, Select } from '@/components/ui/input';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Tooltip } from '@/components/ui/tooltip';
 import { Badge } from '@/components/ui/badge';
@@ -97,11 +97,12 @@ function ItemRow({ item, index, count, canEdit, onToggle, onRename, onMove, onDe
 export function ChecklistTab({ project }) {
   const canEdit = project.myRole === 'admin';
   const { data: items = [], isLoading } = useChecklist(project._id);
-  const { data: templates = [] } = useChecklistTemplates();
+  const { data: templates = [] } = useChecklistTemplates({ organisation: canEdit ? project.organisation?._id : undefined });
   const create = useCreateChecklistItem(project._id);
   const update = useUpdateChecklistItem(project._id);
   const remove = useDeleteChecklistItem(project._id);
   const [draft, setDraft] = useState('');
+  const [draftSection, setDraftSection] = useState(null); // null = last section
 
   const template = templates.find((t) => t.key === project.projectType);
   const done = items.filter((i) => i.done).length;
@@ -111,7 +112,7 @@ export function ChecklistTab({ project }) {
     const title = draft.trim();
     if (!title) return;
     try {
-      await create.mutateAsync(title);
+      await create.mutateAsync({ title, section: draftSection ?? sections[sections.length - 1] ?? '' });
       setDraft('');
     } catch {
       /* toast shown */
@@ -119,10 +120,13 @@ export function ChecklistTab({ project }) {
   };
 
   const sorted = [...items].sort((a, b) => a.order - b.order);
+  // Sections in the order they first appear ('' = items without a section).
+  const sections = [...new Set(sorted.map((i) => i.section || ''))];
+  const groups = sections.map((name) => ({ name, items: sorted.filter((i) => (i.section || '') === name) }));
 
-  const move = (index, dir) => {
-    const target = sorted[index + dir];
-    const item = sorted[index];
+  const move = (list, index, dir) => {
+    const target = list[index + dir];
+    const item = list[index];
     if (!target) return;
     // Swap orders so a move needs only two small PATCHes.
     update.mutate({ itemId: item._id, data: { order: target.order } });
@@ -133,6 +137,20 @@ export function ChecklistTab({ project }) {
 
   const addForm = canEdit && (
     <div className="flex gap-2">
+      {sections.filter(Boolean).length > 0 && (
+        <Select
+          value={draftSection ?? sections[sections.length - 1] ?? ''}
+          onChange={(e) => setDraftSection(e.target.value)}
+          aria-label="Section for the new item"
+          className="w-40 shrink-0"
+        >
+          {sections.map((name) => (
+            <option key={name || '_none'} value={name}>
+              {name || 'No section'}
+            </option>
+          ))}
+        </Select>
+      )}
       <Input
         value={draft}
         onChange={(e) => setDraft(e.target.value)}
@@ -184,21 +202,36 @@ export function ChecklistTab({ project }) {
         </div>
       </div>
 
-      <ul className="divide-y overflow-hidden rounded-xl border bg-card shadow-soft">
-        {sorted.map((item, i) => (
-          <ItemRow
-            key={item._id}
-            item={item}
-            index={i}
-            count={sorted.length}
-            canEdit={canEdit}
-            onToggle={(v) => update.mutate({ itemId: item._id, data: { done: v } })}
-            onRename={(title) => update.mutate({ itemId: item._id, data: { title } })}
-            onMove={(dir) => move(i, dir)}
-            onDelete={() => remove.mutate(item._id)}
-          />
-        ))}
-      </ul>
+      {groups.map((group) => {
+        const groupDone = group.items.filter((i) => i.done).length;
+        return (
+          <section key={group.name || '_none'} className="overflow-hidden rounded-xl border bg-card shadow-soft">
+            {group.name && (
+              <header className="flex items-center justify-between gap-3 border-b bg-muted/40 px-4 py-2.5">
+                <h3 className="font-sans text-sm font-semibold">{group.name}</h3>
+                <span className={cn('text-xs font-medium tabular-nums', groupDone === group.items.length ? 'text-status-done' : 'text-muted-foreground')}>
+                  {groupDone}/{group.items.length} done
+                </span>
+              </header>
+            )}
+            <ul className="divide-y">
+              {group.items.map((item, i) => (
+                <ItemRow
+                  key={item._id}
+                  item={item}
+                  index={i}
+                  count={group.items.length}
+                  canEdit={canEdit}
+                  onToggle={(v) => update.mutate({ itemId: item._id, data: { done: v } })}
+                  onRename={(title) => update.mutate({ itemId: item._id, data: { title } })}
+                  onMove={(dir) => move(group.items, i, dir)}
+                  onDelete={() => remove.mutate(item._id)}
+                />
+              ))}
+            </ul>
+          </section>
+        );
+      })}
       {addForm}
     </div>
   );

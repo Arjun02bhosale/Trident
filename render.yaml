@@ -2,6 +2,8 @@
 # Secrets marked `sync: false` must be filled in on the Render dashboard.
 services:
   - type: web
+    # Keep this name: Render matches the existing service by it (renaming here would create a second
+    # service). Its URL, trident-pm-api.onrender.com, can't change either.
     name: trident-pm-api
     runtime: node
     plan: free

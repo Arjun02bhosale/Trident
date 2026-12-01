@@ -9,6 +9,7 @@ const Note = require('../models/Note');
 const CalendarEvent = require('../models/CalendarEvent');
 const ChecklistItem = require('../models/ChecklistItem');
 const ChecklistTemplate = require('../models/ChecklistTemplate');
+const { templateChecklist } = require('./checklist.controller');
 const ApiError = require('../utils/ApiError');
 const asyncHandler = require('../utils/asyncHandler');
 const { ensureMemberships } = require('../utils/access');
@@ -156,11 +157,16 @@ const createProject = asyncHandler(async (req, res) => {
   }
 
   // Checklist: what the dialog sent (reviewed / edited), else the template's defaults.
-  let items = checklist;
+  // Templates: built-in ones, or this organisation's own (never another organisation's).
+  let items = checklist?.map((i) => (typeof i === 'string' ? { title: i, section: '' } : i));
   if (projectType) {
-    const template = await ChecklistTemplate.findOne({ key: projectType, active: true });
+    const template = await ChecklistTemplate.findOne({
+      key: projectType,
+      active: true,
+      $or: [{ organisation: null }, { organisation }],
+    });
     if (!template) throw new ApiError(400, 'Unknown project type');
-    if (!items) items = template.items;
+    if (!items) items = templateChecklist(template);
   }
 
   const project = await Project.create({
@@ -236,7 +242,7 @@ const createProject = asyncHandler(async (req, res) => {
 
   if (items?.length) {
     await ChecklistItem.insertMany(
-      items.map((title, i) => ({ project: project._id, title, order: i, createdBy: req.user._id }))
+      items.map((item, i) => ({ project: project._id, title: item.title, section: item.section || '', order: i, createdBy: req.user._id }))
     );
   }
 

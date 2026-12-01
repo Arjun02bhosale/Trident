@@ -1,6 +1,7 @@
 const Note = require('../models/Note');
 const asyncHandler = require('../utils/asyncHandler');
 const { findInScope } = require('../utils/scoped');
+const { assertCanManage } = require('../utils/permissions');
 
 // Notes for a project (/projects/:id/notes) or an organisation workspace (/organisations/:orgId/notes).
 
@@ -24,6 +25,7 @@ const createNote = asyncHandler(async (req, res) => {
 
 const updateNote = asyncHandler(async (req, res) => {
   const note = await findInScope(Note, req, 'noteId', 'note');
+  assertCanManage(req, note, 'note');
   Object.assign(note, req.body, { updatedBy: req.user._id });
   await note.save();
   await req.scope.touch();
@@ -32,6 +34,7 @@ const updateNote = asyncHandler(async (req, res) => {
 
 const deleteNote = asyncHandler(async (req, res) => {
   const note = await findInScope(Note, req, 'noteId', 'note');
+  assertCanManage(req, note, 'note');
   await note.deleteOne();
   await req.scope.touch();
   res.json({ message: 'Note deleted', id: note._id });

@@ -4,8 +4,13 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { format } from 'date-fns';
 import { Plus, Trash2, X } from 'lucide-react';
-import { TASK_PRIORITIES, TASK_STATUSES } from '@/lib/constants';
-import { formatDate } from '@/lib/utils';
+import { STATUS_META, TASK_PRIORITIES, TASK_STATUSES } from '@/lib/constants';
+import { cn, formatDate } from '@/lib/utils';
+import { useAuth } from '@/context/AuthContext';
+import { canManageRecord } from '@/api/scope';
+import { DetailGrid, EditPencil, LongText, ReadOnlyNote } from '@/components/common/RecordView';
+import { UserAvatar } from '@/components/common/UserAvatar';
+import { PriorityTag } from './TaskCard';
 import { useCreateTask, useUpdateTask } from '@/hooks/useTasks';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
@@ -87,12 +92,74 @@ function SubtaskEditor({ value, onChange }) {
   );
 }
 
+/** Read-only view of a task: everything expanded; subtasks can be ticked by anyone on the project. */
+function TaskDetails({ task, onToggleSubtask }) {
+  const meta = STATUS_META[task.status];
+  const done = (task.subtasks || []).filter((s) => s.done).length;
+  return (
+    <div className="space-y-5">
+      <LongText text={task.description} />
+      <DetailGrid
+        rows={[
+          {
+            label: 'Status',
+            value: (
+              <span className="inline-flex items-center gap-1.5 font-medium">
+                <span className={cn('size-2 rounded-full', meta?.dot)} />
+                {task.status}
+              </span>
+            ),
+          },
+          { label: 'Priority', value: <PriorityTag priority={task.priority} /> },
+          {
+            label: 'Assignee',
+            value: task.assignee ? (
+              <span className="inline-flex items-center gap-2">
+                <UserAvatar user={task.assignee} size="xs" />
+                {task.assignee.name}
+              </span>
+            ) : (
+              <span className="text-muted-foreground">Unassigned</span>
+            ),
+          },
+          { label: 'Due date', value: task.dueDate ? formatDate(task.dueDate, 'EEE d MMM yyyy') : <span className="text-muted-foreground">No due date</span> },
+        ]}
+      />
+      <div className="space-y-1.5">
+        <Label>
+          Subtasks {task.subtasks?.length > 0 && <span className="font-normal text-muted-foreground">({done}/{task.subtasks.length})</span>}
+        </Label>
+        {task.subtasks?.length ? (
+          <ul className="divide-y rounded-lg border">
+            {task.subtasks.map((s, i) => (
+              <li key={s._id || i} className="flex items-center gap-2.5 px-3 py-2">
+                <Checkbox checked={s.done} aria-label={`Mark “${s.title}” ${s.done ? 'not done' : 'done'}`} onCheckedChange={(v) => onToggleSubtask(i, Boolean(v))} />
+                <span className={cn('text-sm', s.done && 'text-muted-foreground line-through')}>{s.title}</span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-sm text-muted-foreground">No subtasks.</p>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export function TaskFormDialog({ open, onOpenChange, task, defaultStatus = 'To Do', members = [], scope, projectId, onDelete }) {
   const isEdit = Boolean(task);
   const target = scope || projectId;
   const createTask = useCreateTask(target);
   const updateTask = useUpdateTask(target);
   const [subtasks, setSubtasks] = useState([]);
+  const { user } = useAuth();
+  const canEdit = canManageRecord(scope, task, user?._id);
+  // Existing tasks open read-only; the pencil switches to the form (only for people who may edit).
+  const [editing, setEditing] = useState(!task);
+  useEffect(() => {
+    if (open) setEditing(!task);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, task?._id]);
 
   const {
     register,
@@ -102,7 +169,7 @@ export function TaskFormDialog({ open, onOpenChange, task, defaultStatus = 'To D
   } = useForm({ resolver: zodResolver(schema) });
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || !editing) return;
     reset({
       title: task?.title ?? '',
       description: task?.description ?? '',
@@ -112,7 +179,14 @@ export function TaskFormDialog({ open, onOpenChange, task, defaultStatus = 'To D
       dueDate: task?.dueDate ? format(new Date(task.dueDate), 'yyyy-MM-dd') : '',
     });
     setSubtasks(task?.subtasks?.map((s) => ({ _id: s._id, title: s.title, done: s.done })) ?? []);
-  }, [open, task, defaultStatus, reset]);
+    // Only when opening / entering edit mode, so background refreshes never wipe what's being typed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, task?._id, editing, defaultStatus, reset]);
+
+  const toggleSubtask = (index, done) => {
+    const next = task.subtasks.map((s, i) => ({ _id: s._id, title: s.title, done: i === index ? done : s.done }));
+    updateTask.mutate({ taskId: task._id, data: { subtasks: next }, silent: true });
+  };
 
   // Assignee may be someone who has since lost access — keep them selectable so the form doesn't silently change it.
   const options = task?.assignee && !members.some((m) => m._id === task.assignee._id) ? [...members, task.assignee] : members;
@@ -129,9 +203,13 @@ export function TaskFormDialog({ open, onOpenChange, task, defaultStatus = 'To D
       subtasks: subtasks.filter((s) => s.title.trim()).map((s) => ({ ...s, title: s.title.trim() })),
     };
     try {
-      if (isEdit) await updateTask.mutateAsync({ taskId: task._id, data });
-      else await createTask.mutateAsync(data);
-      onOpenChange(false);
+      if (isEdit) {
+        await updateTask.mutateAsync({ taskId: task._id, data });
+        setEditing(false);
+      } else {
+        await createTask.mutateAsync(data);
+        onOpenChange(false);
+      }
     } catch {
       /* toast shown */
     }
@@ -141,7 +219,9 @@ export function TaskFormDialog({ open, onOpenChange, task, defaultStatus = 'To D
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-xl">
         <DialogHeader>
-          <DialogTitle>{isEdit ? 'Edit task' : 'Add a task'}</DialogTitle>
+          <DialogTitle className={cn(isEdit && !editing && 'pr-8 leading-snug', task?.status === 'Completed' && !editing && 'text-muted-foreground')}>
+            {!isEdit ? 'Add a task' : editing ? 'Edit task' : task.title}
+          </DialogTitle>
           <DialogDescription>
             {isEdit
               ? `Created ${formatDate(task.createdAt, 'd MMM yyyy, HH:mm')}${task.createdBy?.name ? ` by ${task.createdBy.name}` : ''}${
@@ -151,6 +231,34 @@ export function TaskFormDialog({ open, onOpenChange, task, defaultStatus = 'To D
           </DialogDescription>
         </DialogHeader>
 
+        {isEdit && !editing ? (
+          <>
+            <div className="scrollbar-thin max-h-[65dvh] overflow-y-auto px-0.5">
+              <TaskDetails task={task} onToggleSubtask={toggleSubtask} />
+            </div>
+            <DialogFooter className="sm:items-center sm:justify-between">
+              {canEdit ? (
+                onDelete ? (
+                  <Button variant="ghost" className="text-destructive hover:bg-destructive/10 hover:text-destructive" onClick={() => onDelete(task)}>
+                    <Trash2 />
+                    Delete
+                  </Button>
+                ) : (
+                  <span />
+                )
+              ) : (
+                <ReadOnlyNote />
+              )}
+              <div className="flex flex-col-reverse gap-2 sm:flex-row">
+                <Button variant="outline" onClick={() => onOpenChange(false)}>
+                  Close
+                </Button>
+                {canEdit && <EditPencil onClick={() => setEditing(true)} label="Edit task" />}
+              </div>
+            </DialogFooter>
+          </>
+        ) : (
+          <>
         <form id="task-form" onSubmit={handleSubmit(onSubmit)} noValidate className="scrollbar-thin max-h-[65dvh] space-y-4 overflow-y-auto px-0.5">
           <Field label="Title" htmlFor="t-title" error={errors.title?.message} required>
             <Input id="t-title" autoFocus placeholder="e.g. Draft the kickoff deck" aria-invalid={Boolean(errors.title)} {...register('title')} />
@@ -204,7 +312,7 @@ export function TaskFormDialog({ open, onOpenChange, task, defaultStatus = 'To D
             <span />
           )}
           <div className="flex flex-col-reverse gap-2 sm:flex-row">
-            <Button variant="outline" onClick={() => onOpenChange(false)}>
+            <Button variant="outline" onClick={() => (isEdit ? setEditing(false) : onOpenChange(false))}>
               Cancel
             </Button>
             <Button type="submit" form="task-form" variant="org" loading={isSubmitting}>
@@ -212,6 +320,8 @@ export function TaskFormDialog({ open, onOpenChange, task, defaultStatus = 'To D
             </Button>
           </div>
         </DialogFooter>
+          </>
+        )}
       </DialogContent>
     </Dialog>
   );

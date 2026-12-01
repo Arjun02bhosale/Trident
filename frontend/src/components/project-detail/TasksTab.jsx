@@ -13,6 +13,7 @@ import { ConfirmDialog } from '@/components/common/ConfirmDialog';
 import { KanbanBoard } from '@/components/tasks/KanbanBoard';
 import { TaskListView } from '@/components/tasks/TaskListView';
 import { TaskFormDialog } from '@/components/tasks/TaskFormDialog';
+import { canManageRecord } from '@/api/scope';
 
 const VIEW_KEY = 'pm_task_view';
 
@@ -30,7 +31,12 @@ function readView() {
  * Older callers may still pass `project`.
  */
 export function TasksTab({ scope: givenScope, project }) {
-  const scope = givenScope || { kind: 'project', key: `projects/${project._id}`, members: project.assignedUsers };
+  const scope = givenScope || {
+    kind: 'project',
+    key: `projects/${project._id}`,
+    members: project.assignedUsers,
+    isAdmin: project.myRole === 'admin',
+  };
   const members = scope.members || [];
   const qc = useQueryClient();
   const { user } = useAuth();
@@ -58,7 +64,10 @@ export function TasksTab({ scope: givenScope, project }) {
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return (tasks || []).filter(
+    return (tasks || [])
+      // _canEdit: show edit/delete actions only to people the API will let edit (admins, or the creator).
+      .map((t) => ({ ...t, _canEdit: canManageRecord(scope, t, user?._id) }))
+      .filter(
       (t) =>
         (!q || t.title.toLowerCase().includes(q) || t.description?.toLowerCase().includes(q)) &&
         (assignee === 'all' || (assignee === 'none' ? !t.assignee : t.assignee?._id === assignee)) &&
@@ -66,7 +75,8 @@ export function TasksTab({ scope: givenScope, project }) {
         (mine === 'all' ||
           (mine === 'assigned' ? t.assignee?._id === user?._id : (t.createdBy?._id || t.createdBy) === user?._id))
     );
-  }, [tasks, search, assignee, priority, mine, user?._id]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tasks, search, assignee, priority, mine, user?._id, scope.isAdmin, scope.kind]);
 
   // Drag-and-drop: apply to the cache synchronously so the card never jumps back, then persist.
   const handleMove = (taskId, patch) => {
@@ -210,7 +220,8 @@ export function TasksTab({ scope: givenScope, project }) {
       <TaskFormDialog
         open={formTask !== undefined}
         onOpenChange={(o) => !o && setFormTask(undefined)}
-        task={formTask || undefined}
+        // Live copy from the cache, so ticking a subtask in the view updates straight away.
+        task={formTask ? (tasks || []).find((t) => t._id === formTask._id) || formTask : undefined}
         defaultStatus={defaultStatus}
         members={members}
         scope={scope}

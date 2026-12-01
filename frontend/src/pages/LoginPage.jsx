@@ -23,7 +23,7 @@ const schema = z.object({
 const ORGS = [
   { name: "Rubik's Work", slug: 'rubiks-work' },
   { name: 'Logica Work', slug: 'logica-work' },
-  { name: 'Neutrinowork', slug: 'neutrinowork' },
+  { name: 'Neura Work', slug: 'neutrinowork' },
 ];
 
 /** The logo's three bars climb on load: the single orchestrated motion on the page. */

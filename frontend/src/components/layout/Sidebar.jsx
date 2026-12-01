@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, NavLink, useLocation, useParams, useSearchParams } from 'react-router-dom';
-import { ChevronRight, FolderKanban, FolderOpen, LayoutGrid, Target, Users } from 'lucide-react';
+import { ChevronRight, FolderKanban, FolderOpen, LayoutGrid, LayoutTemplate, Target, Users } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { useOrganisations } from '@/hooks/useOrganisations';
 import { useProjects } from '@/hooks/useProjects';
@@ -107,9 +107,11 @@ export function SidebarContent() {
     return map;
   }, [projects]);
 
-  const workspaceSlug = pathname.startsWith('/organisations/') ? pathname.split('/')[2] || routeSlug : null;
+  const orgPath = pathname.startsWith('/organisations/') ? pathname.split('/')[2] || routeSlug : null;
+  const onTemplates = Boolean(orgPath) && pathname.split('/')[3] === 'templates';
+  const workspaceSlug = onTemplates ? null : orgPath;
   const activeOrgSlug =
-    pathname === '/admin' ? params.get('org') || orgs?.[0]?.slug : workspaceSlug || null;
+    pathname === '/admin' ? params.get('org') || orgs?.[0]?.slug : orgPath || null;
   const workspaceTab = params.get('tab') || 'notes';
   // Which admin organisations are expanded (defaults to the active one).
   const [expanded, setExpanded] = useState({});
@@ -177,6 +179,9 @@ export function SidebarContent() {
                     </SubItem>
                     <SubItem to={`/organisations/${org.slug}?tab=leads`} active={workspaceSlug === org.slug && workspaceTab === 'leads'} icon={Target}>
                       Lead Tracker
+                    </SubItem>
+                    <SubItem to={`/organisations/${org.slug}/templates`} active={onTemplates && orgPath === org.slug} icon={LayoutTemplate}>
+                      Templates
                     </SubItem>
                   </div>
                 )}

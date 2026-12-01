@@ -3,6 +3,7 @@ const ApiError = require('../utils/ApiError');
 const asyncHandler = require('../utils/asyncHandler');
 const { filterScopeMembers } = require('../utils/members');
 const { findInScope } = require('../utils/scoped');
+const { assertCanManage } = require('../utils/permissions');
 
 // Calendar events for a project or an organisation workspace (see req.scope).
 
@@ -48,6 +49,7 @@ const createEvent = asyncHandler(async (req, res) => {
 
 const updateEvent = asyncHandler(async (req, res) => {
   const event = await findInScope(CalendarEvent, req, 'eventId', 'event');
+  assertCanManage(req, event, 'event');
   const data = req.body;
   if (data.participants) data.participants = await assertParticipants(req.scope, data.participants);
 
@@ -63,6 +65,7 @@ const updateEvent = asyncHandler(async (req, res) => {
 
 const deleteEvent = asyncHandler(async (req, res) => {
   const event = await findInScope(CalendarEvent, req, 'eventId', 'event');
+  assertCanManage(req, event, 'event');
   await event.deleteOne();
   await req.scope.touch();
   res.json({ message: 'Event deleted', id: event._id });

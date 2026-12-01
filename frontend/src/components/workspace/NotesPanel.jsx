@@ -1,5 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
-import { NotebookPen, Pin, PinOff, Plus, Search, Trash2 } from 'lucide-react';
+import { NotebookPen, Pencil, Pin, PinOff, Plus, Search, Trash2 } from 'lucide-react';
+import { useAuth } from '@/context/AuthContext';
+import { canManageRecord } from '@/api/scope';
+import { LongText } from '@/components/common/RecordView';
 import { useCreateNote, useDeleteNote, useNotes, useUpdateNote } from '@/hooks/useNotes';
 import { cn, formatDate, relativeTime } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
@@ -10,9 +13,15 @@ import { EmptyState } from '@/components/common/EmptyState';
 import { ConfirmDialog } from '@/components/common/ConfirmDialog';
 import { UserAvatar } from '@/components/common/UserAvatar';
 
-/** Editor for one note. Keeps a local draft; "Save" persists it. */
-function NoteEditor({ note, scope, onDelete }) {
+/**
+ * One note: opens read-only; the pencil (for people allowed to edit) switches to the editor, which
+ * keeps a local draft until "Save".
+ */
+function NoteEditor({ note, scope, onDelete, startEditing = false }) {
   const update = useUpdateNote(scope);
+  const { user } = useAuth();
+  const canEdit = canManageRecord(scope, note, user?._id);
+  const [editing, setEditing] = useState(startEditing && canEdit);
   const [title, setTitle] = useState(note.title);
   const [content, setContent] = useState(note.content || '');
 
@@ -24,13 +33,72 @@ function NoteEditor({ note, scope, onDelete }) {
   const dirty = title !== note.title || content !== (note.content || '');
   const save = () => {
     if (!title.trim()) return;
-    update.mutate({ id: note._id, data: { title: title.trim(), content } });
+    update.mutate({ id: note._id, data: { title: title.trim(), content } }, { onSuccess: () => setEditing(false) });
   };
+  const cancel = () => {
+    setTitle(note.title);
+    setContent(note.content || '');
+    setEditing(false);
+  };
+
+  const footer = (
+    <div className="space-y-0.5">
+      <p>
+        Created {formatDate(note.createdAt, 'd MMM yyyy, HH:mm')}
+        {note.createdBy?.name && ` by ${note.createdBy.name}`}
+      </p>
+      <p>
+        Last edited {relativeTime(note.updatedAt)}
+        {note.updatedBy?.name && ` by ${note.updatedBy.name}`}
+      </p>
+    </div>
+  );
+
+  if (!editing) {
+    return (
+      <div className="flex h-full min-h-[460px] flex-col rounded-xl border bg-card shadow-soft">
+        <div className="flex items-center gap-2 border-b px-4 py-2.5">
+          <h3 className="min-w-0 flex-1 truncate px-1 py-1 font-display text-lg font-semibold">{note.title}</h3>
+          {canEdit && (
+            <>
+              <Tooltip content={note.pinned ? 'Unpin' : 'Pin to top'}>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={note.pinned ? 'Unpin note' : 'Pin note'}
+                  onClick={() => update.mutate({ id: note._id, data: { pinned: !note.pinned }, silent: true })}
+                >
+                  {note.pinned ? <PinOff /> : <Pin />}
+                </Button>
+              </Tooltip>
+              <Tooltip content="Delete note">
+                <Button variant="ghost" size="icon-sm" aria-label="Delete note" onClick={() => onDelete(note)}>
+                  <Trash2 />
+                </Button>
+              </Tooltip>
+              <Button variant="outline" size="sm" onClick={() => setEditing(true)} aria-label="Edit note">
+                <Pencil />
+                Edit
+              </Button>
+            </>
+          )}
+        </div>
+        <div className="scrollbar-thin min-h-[320px] flex-1 overflow-y-auto px-5 py-4">
+          <LongText text={note.content} empty="This note is empty." />
+        </div>
+        <div className="flex flex-col gap-2 border-t px-4 py-3 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
+          {footer}
+          {!canEdit && <span>Only project admins (or whoever wrote it) can edit this note.</span>}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="flex h-full min-h-[460px] flex-col rounded-xl border bg-card shadow-soft">
       <div className="flex items-center gap-2 border-b px-4 py-2.5">
         <Input
+          autoFocus
           value={title}
           onChange={(e) => setTitle(e.target.value)}
           onKeyDown={(e) => {
@@ -72,18 +140,12 @@ function NoteEditor({ note, scope, onDelete }) {
         className="min-h-[320px] flex-1 resize-none rounded-none border-0 px-5 py-4 text-[15px] leading-relaxed shadow-none focus-visible:ring-0"
       />
       <div className="flex flex-col gap-2 border-t px-4 py-3 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
-        <div className="space-y-0.5">
-          <p>
-            Created {formatDate(note.createdAt, 'd MMM yyyy, HH:mm')}
-            {note.createdBy?.name && ` by ${note.createdBy.name}`}
-          </p>
-          <p>
-            Last edited {relativeTime(note.updatedAt)}
-            {note.updatedBy?.name && ` by ${note.updatedBy.name}`}
-          </p>
-        </div>
+        {footer}
         <div className="flex items-center gap-2">
           {dirty && <span className="text-status-pending">Unsaved changes</span>}
+          <Button variant="outline" size="sm" onClick={cancel}>
+            Cancel
+          </Button>
           <Button variant="org" size="sm" onClick={save} disabled={!dirty || !title.trim()} loading={update.isPending}>
             Save
           </Button>
@@ -101,6 +163,7 @@ export function NotesPanel({ scope }) {
   const create = useCreateNote(scope);
   const remove = useDeleteNote(scope);
   const [selectedId, setSelectedId] = useState(null);
+  const [justCreated, setJustCreated] = useState(null); // a note you just added opens in edit mode
   const [search, setSearch] = useState('');
   const [deleting, setDeleting] = useState(null);
 
@@ -115,6 +178,7 @@ export function NotesPanel({ scope }) {
     try {
       const note = await create.mutateAsync({ title: 'Untitled note', content: '', silent: true });
       setSelectedId(note._id);
+      setJustCreated(note._id);
     } catch {
       /* toast shown */
     }
@@ -191,7 +255,7 @@ export function NotesPanel({ scope }) {
       </aside>
 
       {selected ? (
-        <NoteEditor key={selected._id} note={selected} scope={scope} onDelete={setDeleting} />
+        <NoteEditor key={selected._id} note={selected} scope={scope} onDelete={setDeleting} startEditing={justCreated === selected._id} />
       ) : (
         <EmptyState icon={Search} title="No note selected" description="Pick a note from the list." />
       )}

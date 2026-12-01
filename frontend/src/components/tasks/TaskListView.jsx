@@ -1,11 +1,11 @@
 import { useMemo } from 'react';
-import { Pencil, Trash2 } from 'lucide-react';
+import { Eye, Trash2 } from 'lucide-react';
 import { STATUS_META, TASK_STATUSES } from '@/lib/constants';
 import { cn } from '@/lib/utils';
 import { UserAvatar } from '@/components/common/UserAvatar';
 import { Button } from '@/components/ui/button';
 import { Tooltip } from '@/components/ui/tooltip';
-import { DueDate, PriorityTag, SubtaskCount } from './TaskCard';
+import { DueDate, PriorityTag, SubtaskCount, SubtaskList } from './TaskCard';
 
 function StatusSelect({ task, onChange }) {
   const meta = STATUS_META[task.status];
@@ -60,6 +60,7 @@ export function TaskListView({ tasks, onOpen, onDelete, onStatusChange }) {
                   </span>
                   {task.description && <span className="mt-0.5 block truncate text-xs text-muted-foreground">{task.description}</span>}
                 </button>
+                <SubtaskList subtasks={task.subtasks} className="mt-1.5" />
               </td>
               <td className="px-4 py-3">
                 <StatusSelect task={task} onChange={onStatusChange} />
@@ -85,16 +86,18 @@ export function TaskListView({ tasks, onOpen, onDelete, onStatusChange }) {
               </td>
               <td className="px-4 py-3">
                 <div className="flex justify-end gap-1 opacity-60 transition-opacity group-hover:opacity-100">
-                  <Tooltip content="Edit">
-                    <Button variant="ghost" size="icon-sm" onClick={() => onOpen(task)} aria-label={`Edit ${task.title}`}>
-                      <Pencil />
+                  <Tooltip content="Open">
+                    <Button variant="ghost" size="icon-sm" onClick={() => onOpen(task)} aria-label={`Open ${task.title}`}>
+                      <Eye />
                     </Button>
                   </Tooltip>
-                  <Tooltip content="Delete">
-                    <Button variant="ghost" size="icon-sm" onClick={() => onDelete(task)} aria-label={`Delete ${task.title}`}>
-                      <Trash2 />
-                    </Button>
-                  </Tooltip>
+                  {task._canEdit !== false && (
+                    <Tooltip content="Delete">
+                      <Button variant="ghost" size="icon-sm" onClick={() => onDelete(task)} aria-label={`Delete ${task.title}`}>
+                        <Trash2 />
+                      </Button>
+                    </Tooltip>
+                  )}
                 </div>
               </td>
             </tr>
@@ -107,6 +110,7 @@ export function TaskListView({ tasks, onOpen, onDelete, onStatusChange }) {
           <li key={task._id} className="flex items-start gap-3 p-4">
             <button onClick={() => onOpen(task)} className="min-w-0 flex-1 text-left">
               <p className={cn('font-medium', task.status === 'Completed' && 'text-muted-foreground line-through')}>{task.title}</p>
+              <SubtaskList subtasks={task.subtasks} className="mt-1.5" />
               <div className="mt-2 flex flex-wrap items-center gap-2">
                 <PriorityTag priority={task.priority} />
                 <DueDate date={task.dueDate} completed={task.status === 'Completed'} />

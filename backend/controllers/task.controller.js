@@ -3,6 +3,19 @@ const ApiError = require('../utils/ApiError');
 const asyncHandler = require('../utils/asyncHandler');
 const { isScopeMember } = require('../utils/members');
 const { findInScope } = require('../utils/scoped');
+const { canManageRecord, assertCanManage } = require('../utils/permissions');
+
+// Fields any project member may change on a task they can't otherwise edit: moving it on the board.
+const MEMBER_FIELDS = new Set(['status', 'order']);
+
+/** Members may tick subtasks done/undone, but not add, remove or rename them. */
+function onlyTogglesSubtasks(current = [], next = []) {
+  if (current.length !== next.length) return false;
+  return next.every((s, i) => {
+    const c = current[i];
+    return c && (!s._id || String(s._id) === String(c._id)) && s.title === c.title;
+  });
+}
 
 // Works for project-level tasks (/projects/:id/tasks) and organisation todos (/organisations/:orgId/tasks):
 // req.scope (set by requireProjectAccess / requireOrgScope) decides which.
@@ -47,6 +60,12 @@ const createTask = asyncHandler(async (req, res) => {
 const updateTask = asyncHandler(async (req, res) => {
   const task = await findInScope(Task, req, 'taskId', 'task');
   const data = req.body;
+  if (!canManageRecord(req, task)) {
+    const blocked = Object.keys(data).filter((k) => !MEMBER_FIELDS.has(k) && k !== 'subtasks');
+    if (blocked.length || (data.subtasks && !onlyTogglesSubtasks(task.subtasks, data.subtasks))) {
+      throw new ApiError(403, 'Only project admins can edit this task. You can move it and tick its subtasks.');
+    }
+  }
   if (data.assignee !== undefined) await assertAssignee(req.scope, data.assignee);
 
   Object.assign(task, data);
@@ -57,6 +76,7 @@ const updateTask = asyncHandler(async (req, res) => {
 
 const deleteTask = asyncHandler(async (req, res) => {
   const task = await findInScope(Task, req, 'taskId', 'task');
+  assertCanManage(req, task, 'task');
   await task.deleteOne();
   await req.scope.touch();
   res.json({ message: 'Task deleted', id: task._id });

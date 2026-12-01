@@ -111,7 +111,6 @@ nothing was rebuilt, renamed or removed.
 ## 20–23. Git and deployment
 
 - Commits are on the local branch `feature/overload-crm-chat-files-invitations` (see `git log`).
-- **Not pushed.** The configured remote is `PrasenShinde/Overload`, while the brief names
-  `PrasenShinde/Trident` as the push target; `main` auto-deploys to Netlify and Render.
+- Pushed to `PrasenShinde/Overload` and merged into `main` (PR #2).
 - **Netlify / Render: not deployed** from this session. After merging: set the Netlify Function
   variables, run the SMTP verification, then set the Render variables.

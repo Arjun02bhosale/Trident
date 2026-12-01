@@ -22,7 +22,7 @@ const ORGANISATIONS = [
     theme: { primary: '45 96% 53%', foreground: '232 38% 13%', ink: '35 92% 33%' }, // yellow
   },
   {
-    name: 'Neutrinowork',
+    name: 'Neura Work',
     slug: 'neutrinowork',
     order: 3,
     theme: { primary: '258 84% 63%', foreground: '0 0% 100%', ink: '258 70% 52%' }, // violet
