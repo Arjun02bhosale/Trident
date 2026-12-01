@@ -12,6 +12,7 @@ const UserDashboard = lazy(() => import('@/pages/UserDashboard'));
 const ProjectDetailPage = lazy(() => import('@/pages/ProjectDetailPage'));
 const OrganisationWorkspacePage = lazy(() => import('@/pages/OrganisationWorkspacePage'));
 const AcceptInvitePage = lazy(() => import('@/pages/AcceptInvitePage'));
+const TemplatesPage = lazy(() => import('@/pages/TemplatesPage'));
 
 export default function App() {
   return (
@@ -69,6 +70,8 @@ export default function App() {
         {/* Organisation workspace (notes, calendar, meetings, todo, leads). The page and the API both
             require the admin role in that organisation. */}
         <Route path="/organisations/:slug" element={<OrganisationWorkspacePage />} />
+        {/* Checklist templates (organisation admins; the API enforces it). */}
+        <Route path="/organisations/:slug/templates" element={<TemplatesPage />} />
       </Route>
 
       <Route path="/" element={<HomeRedirect />} />

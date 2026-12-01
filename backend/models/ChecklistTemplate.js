@@ -10,6 +10,20 @@ const checklistTemplateSchema = new Schema(
     name: { type: String, required: true, trim: true, maxlength: 120 },
     description: { type: String, default: '', maxlength: 500 },
     items: [{ type: String, trim: true, maxlength: 200 }],
+    // Sectioned checklists (e.g. "Legal", "Security"), created by organisation admins from a
+    // spreadsheet: each column heading is a section, the cells below it are that section's items.
+    // `items` is kept as the flattened list so older code paths keep working.
+    sections: [
+      {
+        _id: false,
+        name: { type: String, trim: true, maxlength: 80 },
+        items: [{ type: String, trim: true, maxlength: 200 }],
+      },
+    ],
+    // null = built-in template available to every organisation; otherwise owned by one organisation.
+    organisation: { type: Schema.Types.ObjectId, ref: 'Organisation', default: null, index: true },
+    createdBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
+    updatedBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
     order: { type: Number, default: 0 },
     active: { type: Boolean, default: true },
   },

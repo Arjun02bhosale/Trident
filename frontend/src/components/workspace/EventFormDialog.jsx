@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -11,6 +11,34 @@ import { Input, Textarea } from '@/components/ui/input';
 import { Field, Label } from '@/components/ui/field';
 import { Checkbox } from '@/components/ui/checkbox';
 import { UserAvatar } from '@/components/common/UserAvatar';
+import { DetailGrid, EditPencil, LongText, ReadOnlyNote } from '@/components/common/RecordView';
+import { useAuth } from '@/context/AuthContext';
+import { canManageRecord } from '@/api/scope';
+
+/** When an event happens, in words. */
+export function eventWhen(event) {
+  const s = new Date(event.start);
+  const e = new Date(event.end);
+  const sameDay = format(s, 'yyyy-MM-dd') === format(e, 'yyyy-MM-dd');
+  if (event.allDay) return sameDay ? `${format(s, 'EEE d MMM yyyy')} · all day` : `${format(s, 'EEE d MMM')} – ${format(e, 'EEE d MMM yyyy')} · all day`;
+  return sameDay
+    ? `${format(s, 'EEE d MMM yyyy')}, ${format(s, 'HH:mm')}–${format(e, 'HH:mm')}`
+    : `${format(s, 'EEE d MMM, HH:mm')} – ${format(e, 'EEE d MMM yyyy, HH:mm')}`;
+}
+
+export function PeopleList({ people = [], empty = 'Nobody yet' }) {
+  if (!people.length) return <span className="text-muted-foreground">{empty}</span>;
+  return (
+    <span className="flex flex-wrap gap-x-3 gap-y-1.5">
+      {people.map((p) => (
+        <span key={p._id} className="inline-flex items-center gap-1.5">
+          <UserAvatar user={p} size="xs" />
+          {p.name}
+        </span>
+      ))}
+    </span>
+  );
+}
 
 const schema = z
   .object({
@@ -67,6 +95,14 @@ export function EventFormDialog({ open, onOpenChange, event, slot, scope, onDele
   const create = useCreateEvent(scope);
   const update = useUpdateEvent(scope);
   const members = scope?.members || [];
+  const { user } = useAuth();
+  const canEdit = canManageRecord(scope, event, user?._id);
+  // Existing events open read-only; the pencil switches to the form.
+  const [editing, setEditing] = useState(!event);
+  useEffect(() => {
+    if (open) setEditing(!event);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, event?._id]);
 
   const {
     register,
@@ -78,8 +114,8 @@ export function EventFormDialog({ open, onOpenChange, event, slot, scope, onDele
   } = useForm({ resolver: zodResolver(schema) });
 
   useEffect(() => {
-    if (open) reset(defaultsFor(event, slot));
-  }, [open, event, slot, reset]);
+    if (open && editing) reset(defaultsFor(event, slot));
+  }, [open, event, slot, reset, editing]);
 
   const allDay = watch('allDay');
 
@@ -96,6 +132,7 @@ export function EventFormDialog({ open, onOpenChange, event, slot, scope, onDele
       if (isEdit) await update.mutateAsync({ id: event._id, data });
       else await create.mutateAsync(data);
       onOpenChange(false);
+      setEditing(false);
     } catch {
       /* toast shown */
     }
@@ -105,13 +142,56 @@ export function EventFormDialog({ open, onOpenChange, event, slot, scope, onDele
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>{isEdit ? 'Edit event' : 'Add an event'}</DialogTitle>
+          <DialogTitle className={isEdit && !editing ? 'pr-8 leading-snug' : undefined}>
+            {!isEdit ? 'Add an event' : editing ? 'Edit event' : event.title}
+          </DialogTitle>
           <DialogDescription>
-            {scope?.kind === 'organisation'
-              ? 'Shown on the organisation calendar (admins only).'
-              : 'Shown on the project calendar for everyone on the project.'}
+            {isEdit && !editing
+              ? eventWhen(event)
+              : scope?.kind === 'organisation'
+                ? 'Shown on the organisation calendar (admins only).'
+                : 'Shown on the project calendar for everyone on the project.'}
           </DialogDescription>
         </DialogHeader>
+
+        {isEdit && !editing ? (
+          <>
+            <div className="space-y-5">
+              <DetailGrid
+                rows={[
+                  { label: 'When', value: eventWhen(event), wide: true },
+                  { label: 'Participants', value: <PeopleList people={event.participants} />, wide: true },
+                  event.createdBy?.name && { label: 'Added by', value: event.createdBy.name },
+                ]}
+              />
+              <div>
+                <p className="mb-1 text-xs font-medium text-muted-foreground">Description</p>
+                <LongText text={event.description} />
+              </div>
+            </div>
+            <DialogFooter className="sm:items-center sm:justify-between">
+              {canEdit ? (
+                onDelete ? (
+                  <Button variant="ghost" className="text-destructive hover:bg-destructive/10 hover:text-destructive" onClick={() => onDelete(event)}>
+                    <Trash2 />
+                    Delete event
+                  </Button>
+                ) : (
+                  <span />
+                )
+              ) : (
+                <ReadOnlyNote />
+              )}
+              <div className="flex flex-col-reverse gap-2 sm:flex-row">
+                <Button variant="outline" onClick={() => onOpenChange(false)}>
+                  Close
+                </Button>
+                {canEdit && <EditPencil onClick={() => setEditing(true)} label="Edit event" />}
+              </div>
+            </DialogFooter>
+          </>
+        ) : (
+          <>
 
         <form id="event-form" onSubmit={handleSubmit(onSubmit)} noValidate className="space-y-4">
           <Field label="Title" htmlFor="e-title" error={errors.title?.message} required>
@@ -190,14 +270,16 @@ export function EventFormDialog({ open, onOpenChange, event, slot, scope, onDele
             <span />
           )}
           <div className="flex flex-col-reverse gap-2 sm:flex-row">
-            <Button variant="outline" onClick={() => onOpenChange(false)}>
-              Close
+            <Button variant="outline" onClick={() => (isEdit ? setEditing(false) : onOpenChange(false))}>
+              Cancel
             </Button>
             <Button type="submit" form="event-form" variant="org" loading={isSubmitting}>
               {isEdit ? 'Save event' : 'Add event'}
             </Button>
           </div>
         </DialogFooter>
+          </>
+        )}
       </DialogContent>
     </Dialog>
   );

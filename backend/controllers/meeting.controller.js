@@ -3,6 +3,7 @@ const ApiError = require('../utils/ApiError');
 const asyncHandler = require('../utils/asyncHandler');
 const { filterScopeMembers } = require('../utils/members');
 const { findInScope } = require('../utils/scoped');
+const { assertCanManage } = require('../utils/permissions');
 
 // Shared by project meetings and organisation meetings (see req.scope).
 
@@ -38,6 +39,7 @@ const createMeeting = asyncHandler(async (req, res) => {
 
 const updateMeeting = asyncHandler(async (req, res) => {
   const meeting = await findInScope(Meeting, req, 'meetingId', 'meeting');
+  assertCanManage(req, meeting, 'meeting');
   const data = req.body;
   if (data.attendees) data.attendees = await assertAttendees(req.scope, data.attendees);
 
@@ -53,6 +55,7 @@ const updateMeeting = asyncHandler(async (req, res) => {
 
 const deleteMeeting = asyncHandler(async (req, res) => {
   const meeting = await findInScope(Meeting, req, 'meetingId', 'meeting');
+  assertCanManage(req, meeting, 'meeting');
   await meeting.deleteOne();
   await req.scope.touch();
   res.json({ message: 'Meeting deleted', id: meeting._id });

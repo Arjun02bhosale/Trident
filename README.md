@@ -1,6 +1,6 @@
 # Overload — Projects, organisations and leads
 
-Overload (formerly Trident) runs projects, organisation workspaces and sales leads for **Rubik's Work**, **Logica Work** and **Neutrinowork**. Roles are **per organisation**: the same person can be an admin of one organisation, a plain member of another, and a project admin or a regular member on each project.
+Overload runs projects, organisation workspaces and sales leads for **Rubik's Work**, **Logica Work** and **Neura Work**. Roles are **per organisation**: the same person can be an admin of one organisation, a plain member of another, and a project admin or a regular member on each project.
 
 - **Organisation admins** see only the organisations they administer. There they create projects, manage people and invitations, and use the organisation workspace (notes, calendar, meetings, todo) and the **lead tracker**.
 - **Members** see only the projects they're on, and work in them: details, todo (Kanban + list), checklist, notes, calendar, meetings and files.
@@ -14,7 +14,7 @@ Overload (formerly Trident) runs projects, organisation workspaces and sales lea
 └── render.yaml Render Blueprint for the API
 ```
 
-The GitHub repository and internal identifiers (Render service `trident-pm-api`, database names, env vars) keep their original names; only the product shown to people is renamed.
+The product name everywhere in the app, code and docs is **Overload**. Three deployed identifiers keep their original names on purpose, because changing them would break the live site: the Render service (`trident-pm-api` in `render.yaml`, which Render uses to match the existing service), its URL `https://trident-pm-api.onrender.com` (in `frontend/.env.production`; Render never changes a service's URL) and the Netlify site address. The organisation slug `neutrinowork` is also kept so existing links keep working; its name is now Neura Work.
 
 ---
 
@@ -36,7 +36,7 @@ The GitHub repository and internal identifiers (Render service `trident-pm-api`,
 
 ### Design
 
-Each organisation has its own brand colour, stored on the organisation (`organisation.theme`) — **blue** for Rubik's Work, **yellow** for Logica Work, violet for Neutrinowork. While you work inside an organisation the whole interface re-tints to it (buttons, focus rings, active tabs, badges, calendar). Light colours such as yellow get dark text on top and a darker "ink" shade for coloured text, so contrast stays readable in light and dark mode. Typography is Bricolage Grotesque for headings and Geist for text.
+Each organisation has its own brand colour, stored on the organisation (`organisation.theme`) — **blue** for Rubik's Work, **yellow** for Logica Work, violet for Neura Work. While you work inside an organisation the whole interface re-tints to it (buttons, focus rings, active tabs, badges, calendar). Light colours such as yellow get dark text on top and a darker "ink" shade for coloured text, so contrast stays readable in light and dark mode. Typography is Bricolage Grotesque for headings and Geist for text.
 
 ---
 
@@ -50,6 +50,8 @@ Each organisation has its own brand colour, stored on the organisation (`organis
 | **Todo** | Kanban + list, priority, due date, assignee, subtasks, completed-at, "assigned to me" / "created by me" filters. |
 | **Calendar** | Month / week / day / agenda. Events with participants, plus meetings and todo due dates overlaid. |
 | **Meetings** | Schedule, edit, cancel; attendees from authorised members; links with a Join button; upcoming and previous lists. |
+| **Templates** | Sidebar → *Templates* (org admins). Upload an Excel/CSV where **each column heading is a checklist section** (Legal, Security…) and **each row under it is a checklist item**; *Download format* gives a ready-made sheet, and every template can be downloaded back as Excel or replaced. Templates appear as project types when creating a project in that organisation, and the project checklist is grouped by those sections. |
+| **View before edit** | Tasks, calendar events, meetings and notes open read-only with everything expanded. The **Edit** (pencil) button appears only for project admins and whoever created the item; the API enforces the same rule. Members can still move tasks on the board and tick subtasks. Subtasks are listed under each to-do on the board and in the list. |
 | **Project checklists** | Pick a project type (Website, ERP…) when creating a project; its template loads for review/editing; items are saved per project and track who completed them and when. New types = new template entry. |
 | **Lead tracker** | Per organisation, admins only. Pipeline (drag between New → Contacted → Meeting Scheduled → Proposal Sent → Negotiation → Won/Lost) and table view with inline status, owner, priority, value and follow-up editing. Search, filters (status, owner, priority, follow-up date), sorting, history and notes per lead. |
 | **Lead import / export** | **Actions → Import from Excel / CSV** (.xlsx, .xls, .csv, ≤ 2000 rows): column mapping (auto-detected), server-side validation of every row (required name, email, dates, numbers, status, priority, owner must be an org admin), duplicate detection (same email, or same name + company, in the tracker or earlier in the file), preview, confirm, summary and downloadable error report. **Export**: current (filtered/searched) view, selected leads, or all leads to a formatted .xlsx. |
@@ -175,7 +177,7 @@ Deploy the **backend first** (you need its URL for the frontend), then the front
 1. Create a free M0 cluster at <https://cloud.mongodb.com>.
 2. **Database Access** → add a database user with a password.
 3. **Network Access** → add `0.0.0.0/0` (Render's free tier has no static outbound IP).
-4. **Connect → Drivers** → copy the connection string, put the password in it and add a database name, e.g. `.../trident?retryWrites=true&w=majority`. That's `MONGO_URI`.
+4. **Connect → Drivers** → copy the connection string, put the password in it and add a database name, e.g. `.../overload?retryWrites=true&w=majority` (an existing deployment keeps its current database name). That's `MONGO_URI`.
 
 ### 2. Cloudinary
 
@@ -208,7 +210,7 @@ After the first deploy, open `https://<your-service>.onrender.com/health` — yo
 ### 4. Frontend on Netlify
 
 1. Check the backend URL in [`frontend/.env.production`](frontend/.env.production). It defaults to `https://trident-pm-api.onrender.com`; change it if Render gave your service a different URL, then commit and push.
-2. Netlify → **Add new site → Import an existing project** → GitHub → pick the `Trident` repository and the branch to deploy (`main`).
+2. Netlify → **Add new site → Import an existing project** → GitHub → pick the `Overload` repository and the branch to deploy (`main`).
 3. Leave the build settings empty. The root [`netlify.toml`](netlify.toml) already sets base `frontend`, command `npm run build`, publish `dist` and Node 20.
 4. Click **Deploy**. The SPA fallback (`netlify.toml` + `public/_redirects`) makes deep links like `/projects/123` work on refresh.
 
@@ -216,7 +218,7 @@ To point the site at another backend without a commit, set `VITE_API_URL` under 
 
 ### 5. Connect the two
 
-On Render, set `CLIENT_URL` to your Netlify URL (e.g. `https://trident-pm.netlify.app`, no trailing slash) and redeploy. If you add a custom domain later, add it too: `CLIENT_URL=https://trident-pm.netlify.app,https://pm.yourcompany.com`.
+On Render, set `CLIENT_URL` to your Netlify URL (e.g. `https://overload.netlify.app`, no trailing slash) and redeploy. If you add a custom domain later, add it too: `CLIENT_URL=https://overload.netlify.app,https://pm.yourcompany.com`.
 
 ### 6. Invitation emails (GoDaddy Titan via Netlify) — verify before enabling
 
@@ -308,6 +310,10 @@ All endpoints are prefixed with `/api` and (except login and invitation links) n
 | POST | `/organisations/:orgId/leads/bulk-delete` | `{ ids: [...] }` (1–1000). 404 and nothing deleted if any id isn't in this organisation |
 | POST | `/projects` | now also accepts `leadId`, `allowDuplicateConversion`, `clientContact`, `clientEmail`, `clientPhone`, `category`. 409 `{ details: { code: 'LEAD_ALREADY_CONVERTED', existingProject } }` |
 
+**Checklist templates** (org admin): `GET / POST /organisations/:orgId/templates` `{ name, description?, sections: [{ name, items: [] }] }`, `PATCH / DELETE /organisations/:orgId/templates/:templateId` (delete = hidden; existing project checklists are kept). `GET /checklist-templates?organisation=<id>` returns built-in + that organisation's templates. Checklist items accept `section`.
+
+**Edit rights in projects**: `PATCH`/`DELETE` on tasks, events, meetings and notes → project admins or the creator (403 otherwise). Other members may change a task's `status`/`order` and tick its subtasks.
+
 **Organisation files** (org admin): `GET / POST /organisations/:orgId/files`, `GET /organisations/:orgId/files/:fileId/download[?inline=1]`, `DELETE /organisations/:orgId/files/:fileId`. Same rules as project files; `?q=` searches by name (also on project files).
 
 **Project chat** (project access)
@@ -387,6 +393,8 @@ All changes are additive; no existing field was removed or renamed.
 | `invitations` (new) | `email`, `organisation`, `role`, `projects`, `tokenHash` (SHA-256), `status`, `expiresAt`, accepted/revoked metadata |
 | `projectfiles` | + `mimeType`, `extension`, `storage`, `deliveryType`; `url` only for legacy public files |
 | `migrations` (new) | which data migrations have run |
+| `checklisttemplates` | + `organisation` (null = built-in), `sections [{ name, items }]`, `createdBy`, `updatedBy` |
+| `checklistitems` | + `section` |
 | `leads` | + `project`, `convertedAt`, `convertedBy`, `conversions[]`; index (`organisation`, `email`) |
 | `leadactivities` | + types `converted`, `imported` |
 | `projects` | + `clientContact`, `clientEmail`, `clientPhone`, `category`, `lead` |
@@ -404,7 +412,7 @@ All changes are additive; no existing field was removed or renamed.
 
 ## How to test it
 
-1. `npm run seed:demo` in `backend/` (development), then log in as `prasen@demo.test` — admin of Rubik's Work, member of Logica Work. Neutrinowork is not visible, and `/organisations/neutrinowork` is "not found".
+1. `npm run seed:demo` in `backend/` (development), then log in as `prasen@demo.test` — admin of Rubik's Work, member of Logica Work. Neura Work is not visible, and `/organisations/neutrinowork` is "not found".
 2. Rubik's Work is blue, Logica Work yellow; switch between them and watch the interface re-tint. In Logica Work there's no Create button and the workspace says it's admins-only.
 3. **Create project** → choose *Website Development* → review/edit the checklist → create. Tick items in the **Checklist** tab and see who completed them.
 4. In the project try **Todo** (priority, subtasks), **Notes**, **Calendar** (events plus meetings and due dates), **Meetings** (upcoming / previous) and **Files** (PDF, DOCX, XLSX, images, ZIP, video; an `.exe` is refused).

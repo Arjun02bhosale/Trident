@@ -8,7 +8,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { useAuth } from '@/context/AuthContext';
 import { useOrganisationMembers, useOrganisations } from '@/hooks/useOrganisations';
 import { useCreateProject, useUpdateProject } from '@/hooks/useProjects';
-import { useChecklistTemplates } from '@/hooks/useChecklist';
+import { templateItems, useChecklistTemplates } from '@/hooks/useChecklist';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input, Select, Textarea } from '@/components/ui/input';
@@ -40,18 +40,31 @@ function guessTemplate(templates, service = '') {
   );
 }
 
-/** Reviews / edits the checklist that the chosen project type pre-fills. */
+/** Reviews / edits the checklist the chosen template pre-fills; items are grouped by section. */
 function ChecklistEditor({ items, onChange, onReset, templateName }) {
+  const sections = [...new Set(items.map((i) => i.section || ''))];
   const [draft, setDraft] = useState('');
+  const [draftSection, setDraftSection] = useState(sections[sections.length - 1] ?? '');
+  const sectionKey = sections.join('|');
+  useEffect(() => {
+    if (!sections.includes(draftSection)) setDraftSection(sections[sections.length - 1] ?? '');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sectionKey]);
   const add = () => {
     const title = draft.trim();
     if (!title) return;
-    onChange([...items, title]);
+    // Insert after the last item of that section so sections stay together.
+    const at = items.map((i) => i.section || '').lastIndexOf(draftSection);
+    const next = [...items];
+    next.splice(at === -1 ? next.length : at + 1, 0, { title, section: draftSection });
+    onChange(next);
     setDraft('');
   };
   const move = (i, dir) => {
+    const j = i + dir;
+    if (j < 0 || j >= items.length || (items[j].section || '') !== (items[i].section || '')) return;
     const next = [...items];
-    [next[i], next[i + dir]] = [next[i + dir], next[i]];
+    [next[i], next[j]] = [next[j], next[i]];
     onChange(next);
   };
   return (
@@ -59,7 +72,11 @@ function ChecklistEditor({ items, onChange, onReset, templateName }) {
       <div className="flex items-center justify-between gap-2">
         <Label className="flex items-center gap-1.5">
           <ListChecks className="size-4 text-org-ink" />
-          Checklist <span className="font-normal text-muted-foreground">({items.length} items{templateName ? ` from ${templateName}` : ''})</span>
+          Checklist{' '}
+          <span className="font-normal text-muted-foreground">
+            ({items.length} items{sections.filter(Boolean).length ? ` in ${sections.filter(Boolean).length} sections` : ''}
+            {templateName ? ` from ${templateName}` : ''})
+          </span>
         </Label>
         {onReset && (
           <Button type="button" variant="ghost" size="sm" onClick={onReset}>
@@ -68,41 +85,50 @@ function ChecklistEditor({ items, onChange, onReset, templateName }) {
           </Button>
         )}
       </div>
-      <ol className="scrollbar-thin max-h-56 space-y-1 overflow-y-auto">
-        {items.map((title, i) => (
-          <li key={`${i}-${title}`} className="group flex items-center gap-1 rounded-md bg-card px-2 py-1 shadow-sm">
-            <span className="w-6 shrink-0 text-right text-xs tabular-nums text-muted-foreground">{i + 1}.</span>
-            <Input
-              defaultValue={title}
-              aria-label={`Checklist item ${i + 1}`}
-              onBlur={(e) => {
-                const v = e.target.value.trim();
-                if (v && v !== title) onChange(items.map((t, j) => (j === i ? v : t)));
-              }}
-              className="h-7 border-transparent bg-transparent px-1.5 text-sm shadow-none focus-visible:border-input"
-            />
-            <Button type="button" variant="ghost" size="icon-sm" className="size-7" disabled={i === 0} onClick={() => move(i, -1)} aria-label="Move up">
-              <ArrowUp />
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              className="size-7"
-              disabled={i === items.length - 1}
-              onClick={() => move(i, 1)}
-              aria-label="Move down"
-            >
-              <ArrowDown />
-            </Button>
-            <Button type="button" variant="ghost" size="icon-sm" className="size-7" onClick={() => onChange(items.filter((_, j) => j !== i))} aria-label={`Remove ${title}`}>
-              <X />
-            </Button>
-          </li>
+      <div className="scrollbar-thin max-h-64 space-y-2 overflow-y-auto">
+        {sections.map((section) => (
+          <div key={section || '_none'}>
+            {section && <p className="px-1 pb-1 pt-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{section}</p>}
+            <ol className="space-y-1">
+              {items.map((item, i) =>
+                (item.section || '') !== section ? null : (
+                  <li key={`${i}-${item.title}`} className="group flex items-center gap-1 rounded-md bg-card px-2 py-1 shadow-sm">
+                    <Input
+                      defaultValue={item.title}
+                      aria-label={`Checklist item ${i + 1}`}
+                      onBlur={(e) => {
+                        const v = e.target.value.trim();
+                        if (v && v !== item.title) onChange(items.map((t, j) => (j === i ? { ...t, title: v } : t)));
+                      }}
+                      className="h-7 border-transparent bg-transparent px-1.5 text-sm shadow-none focus-visible:border-input"
+                    />
+                    <Button type="button" variant="ghost" size="icon-sm" className="size-7" disabled={(items[i - 1]?.section || '') !== section || i === 0} onClick={() => move(i, -1)} aria-label="Move up">
+                      <ArrowUp />
+                    </Button>
+                    <Button type="button" variant="ghost" size="icon-sm" className="size-7" disabled={i === items.length - 1 || (items[i + 1]?.section || '') !== section} onClick={() => move(i, 1)} aria-label="Move down">
+                      <ArrowDown />
+                    </Button>
+                    <Button type="button" variant="ghost" size="icon-sm" className="size-7" onClick={() => onChange(items.filter((_, j) => j !== i))} aria-label={`Remove ${item.title}`}>
+                      <X />
+                    </Button>
+                  </li>
+                )
+              )}
+            </ol>
+          </div>
         ))}
-        {items.length === 0 && <li className="px-2 py-2 text-xs text-muted-foreground">No items — add some below.</li>}
-      </ol>
+        {items.length === 0 && <p className="px-2 py-2 text-xs text-muted-foreground">No items — add some below.</p>}
+      </div>
       <div className="flex gap-2">
+        {sections.filter(Boolean).length > 0 && (
+          <Select value={draftSection} onChange={(e) => setDraftSection(e.target.value)} aria-label="Section for the new item" className="h-9 w-36 shrink-0">
+            {sections.map((s) => (
+              <option key={s || '_none'} value={s}>
+                {s || 'No section'}
+              </option>
+            ))}
+          </Select>
+        )}
         <Input
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
@@ -143,8 +169,7 @@ export function ProjectFormDialog({ open, onOpenChange, project, defaultOrganisa
   // Conversions show their own toast (with a link to the new project).
   const createProject = useCreateProject({ successToast: !lead });
   const updateProject = useUpdateProject();
-  const { data: templates = [] } = useChecklistTemplates({ enabled: open && !isEdit });
-  const [checklist, setChecklist] = useState([]);
+  const [checklist, setChecklist] = useState([]); // [{ title, section }]
   const [showClient, setShowClient] = useState(false);
   // Lead conversion: an existing project for this lead (from the lead itself or a 409 from the API).
   const [conflict, setConflict] = useState(null);
@@ -160,6 +185,9 @@ export function ProjectFormDialog({ open, onOpenChange, project, defaultOrganisa
     setValue,
     formState: { errors, isSubmitting },
   } = useForm({ resolver: zodResolver(schema) });
+  const organisation = watch('organisation');
+  // Built-in templates plus this organisation's own (Templates section).
+  const { data: templates = [] } = useChecklistTemplates({ enabled: open && !isEdit && Boolean(organisation), organisation });
 
   useEffect(() => {
     if (!open) return;
@@ -189,12 +217,11 @@ export function ProjectFormDialog({ open, onOpenChange, project, defaultOrganisa
     const t = guessTemplate(templates, lead.interestedService);
     if (t) {
       setValue('projectType', t.key);
-      setChecklist(t.items);
+      setChecklist(templateItems(t));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, isConversion, templates.length, lead?._id]);
 
-  const organisation = watch('organisation');
   const projectType = watch('projectType');
   const template = templates.find((t) => t.key === projectType);
   const canMove = isEdit && isOrgAdmin(project?.organisation?._id) && adminOrganisations.length > 1;
@@ -212,9 +239,16 @@ export function ProjectFormDialog({ open, onOpenChange, project, defaultOrganisa
     [members]
   );
 
+  useEffect(() => {
+    if (isEdit || isConversion) return;
+    setValue('projectType', '');
+    setChecklist([]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [organisation]);
+
   const chooseType = (key) => {
     setValue('projectType', key);
-    setChecklist(templates.find((t) => t.key === key)?.items ?? []);
+    setChecklist(templateItems(templates.find((t) => t.key === key)));
   };
 
   const onSubmit = async (values) => {
@@ -355,11 +389,26 @@ export function ProjectFormDialog({ open, onOpenChange, project, defaultOrganisa
               <Field label="Project type" htmlFor="p-type" hint="Loads a standard checklist you can edit below.">
                 <Select id="p-type" value={projectType} onChange={(e) => chooseType(e.target.value)}>
                   <option value="">No type — start without a checklist</option>
-                  {templates.map((t) => (
-                    <option key={t.key} value={t.key}>
-                      {t.name}
-                    </option>
-                  ))}
+                  {templates.some((t) => t.organisation) && (
+                    <optgroup label={`${orgs.find((o) => o._id === organisation)?.name || 'Organisation'} templates`}>
+                      {templates
+                        .filter((t) => t.organisation)
+                        .map((t) => (
+                          <option key={t.key} value={t.key}>
+                            {t.name}
+                          </option>
+                        ))}
+                    </optgroup>
+                  )}
+                  <optgroup label="Built-in">
+                    {templates
+                      .filter((t) => !t.organisation)
+                      .map((t) => (
+                        <option key={t.key} value={t.key}>
+                          {t.name}
+                        </option>
+                      ))}
+                  </optgroup>
                 </Select>
               </Field>
 
@@ -367,7 +416,7 @@ export function ProjectFormDialog({ open, onOpenChange, project, defaultOrganisa
                 <ChecklistEditor
                   items={checklist}
                   onChange={setChecklist}
-                  onReset={() => setChecklist(template?.items ?? [])}
+                  onReset={() => setChecklist(templateItems(template))}
                   templateName={template?.name}
                 />
               )}

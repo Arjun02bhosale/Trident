@@ -1,9 +1,9 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { addHours, format, setHours, setMinutes, startOfHour } from 'date-fns';
-import { Trash2 } from 'lucide-react';
+import { ExternalLink, Trash2 } from 'lucide-react';
 import { useCreateMeeting, useUpdateMeeting } from '@/hooks/useMeetings';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
@@ -11,6 +11,10 @@ import { Input, Textarea } from '@/components/ui/input';
 import { Field, Label } from '@/components/ui/field';
 import { Checkbox } from '@/components/ui/checkbox';
 import { UserAvatar } from '@/components/common/UserAvatar';
+import { DetailGrid, EditPencil, LongText, ReadOnlyNote } from '@/components/common/RecordView';
+import { PeopleList } from '@/components/workspace/EventFormDialog';
+import { useAuth } from '@/context/AuthContext';
+import { canManageRecord } from '@/api/scope';
 
 const schema = z
   .object({
@@ -63,6 +67,14 @@ export function MeetingFormDialog({ open, onOpenChange, meeting, slot, members =
   const createMeeting = useCreateMeeting(target);
   const updateMeeting = useUpdateMeeting(target);
   const isOrg = scope?.kind === 'organisation';
+  const { user } = useAuth();
+  const canEdit = canManageRecord(scope, meeting, user?._id);
+  // Existing meetings open read-only; the pencil switches to the form.
+  const [editing, setEditing] = useState(!meeting);
+  useEffect(() => {
+    if (open) setEditing(!meeting);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, meeting?._id]);
 
   const {
     register,
@@ -73,8 +85,8 @@ export function MeetingFormDialog({ open, onOpenChange, meeting, slot, members =
   } = useForm({ resolver: zodResolver(schema) });
 
   useEffect(() => {
-    if (open) reset(defaultsFor(meeting, slot));
-  }, [open, meeting, slot, reset]);
+    if (open && editing) reset(defaultsFor(meeting, slot));
+  }, [open, meeting, slot, reset, editing]);
 
   const onSubmit = async (v) => {
     const data = {
@@ -98,11 +110,70 @@ export function MeetingFormDialog({ open, onOpenChange, meeting, slot, members =
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>{isEdit ? 'Edit meeting' : 'Schedule a meeting'}</DialogTitle>
+          <DialogTitle className={isEdit && !editing ? 'pr-8 leading-snug' : undefined}>
+            {!isEdit ? 'Schedule a meeting' : editing ? 'Edit meeting' : meeting.title}
+          </DialogTitle>
           <DialogDescription>
-            {isOrg ? 'Visible to the admins of this organisation.' : 'Everyone on the project can see it in the calendar.'}
+            {isEdit && !editing
+              ? `${format(new Date(meeting.startTime), 'EEE d MMM yyyy, HH:mm')}–${format(new Date(meeting.endTime), 'HH:mm')}`
+              : isOrg
+                ? 'Visible to the admins of this organisation.'
+                : 'Everyone on the project can see it in the calendar.'}
           </DialogDescription>
         </DialogHeader>
+
+        {isEdit && !editing ? (
+          <>
+            <div className="space-y-5">
+              <DetailGrid
+                rows={[
+                  {
+                    label: 'When',
+                    value: `${format(new Date(meeting.startTime), 'EEE d MMM yyyy, HH:mm')}–${format(new Date(meeting.endTime), 'HH:mm')}`,
+                    wide: true,
+                  },
+                  meeting.link && {
+                    label: 'Link',
+                    wide: true,
+                    value: (
+                      <a href={meeting.link} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 break-all text-org-ink hover:underline">
+                        {meeting.link}
+                        <ExternalLink className="size-3.5 shrink-0" />
+                      </a>
+                    ),
+                  },
+                  { label: 'Attendees', value: <PeopleList people={meeting.attendees} />, wide: true },
+                  meeting.createdBy?.name && { label: 'Scheduled by', value: meeting.createdBy.name },
+                ]}
+              />
+              <div>
+                <p className="mb-1 text-xs font-medium text-muted-foreground">Agenda</p>
+                <LongText text={meeting.description} empty="No agenda." />
+              </div>
+            </div>
+            <DialogFooter className="sm:items-center sm:justify-between">
+              {canEdit ? (
+                onDelete ? (
+                  <Button variant="ghost" className="text-destructive hover:bg-destructive/10 hover:text-destructive" onClick={() => onDelete(meeting)}>
+                    <Trash2 />
+                    Cancel meeting
+                  </Button>
+                ) : (
+                  <span />
+                )
+              ) : (
+                <ReadOnlyNote />
+              )}
+              <div className="flex flex-col-reverse gap-2 sm:flex-row">
+                <Button variant="outline" onClick={() => onOpenChange(false)}>
+                  Close
+                </Button>
+                {canEdit && <EditPencil onClick={() => setEditing(true)} label="Edit meeting" />}
+              </div>
+            </DialogFooter>
+          </>
+        ) : (
+          <>
 
         <form id="meeting-form" onSubmit={handleSubmit(onSubmit)} noValidate className="space-y-4">
           <Field label="Title" htmlFor="m-title" error={errors.title?.message} required>
@@ -171,14 +242,16 @@ export function MeetingFormDialog({ open, onOpenChange, meeting, slot, members =
             <span />
           )}
           <div className="flex flex-col-reverse gap-2 sm:flex-row">
-            <Button variant="outline" onClick={() => onOpenChange(false)}>
-              Close
+            <Button variant="outline" onClick={() => (isEdit ? setEditing(false) : onOpenChange(false))}>
+              Cancel
             </Button>
             <Button type="submit" form="meeting-form" variant="org" loading={isSubmitting}>
               {isEdit ? 'Save meeting' : 'Schedule'}
             </Button>
           </div>
         </DialogFooter>
+          </>
+        )}
       </DialogContent>
     </Dialog>
   );

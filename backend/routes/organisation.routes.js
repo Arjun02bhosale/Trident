@@ -8,6 +8,7 @@ const leads = require('../controllers/lead.controller');
 const invitations = require('../controllers/invitation.controller');
 const scopedModules = require('./scoped.routes');
 const files = require('../controllers/file.controller');
+const checklist = require('../controllers/checklist.controller');
 const { uploadFiles, MAX_FILES_PER_REQUEST } = require('../middleware/upload');
 
 const router = Router();
@@ -45,6 +46,12 @@ router.get('/:orgId/invitations', requireOrgAdmin, invitations.listInvitations);
 router.post('/:orgId/invitations', requireOrgAdmin, invitationSendLimiter, validate({ body: schemas.invitationCreate }), invitations.createInvitation);
 router.post('/:orgId/invitations/:invitationId/resend', requireOrgAdmin, invitationSendLimiter, invitations.resendInvitation);
 router.delete('/:orgId/invitations/:invitationId', requireOrgAdmin, invitations.revokeInvitation);
+
+// ---- Checklist templates (organisation admins): sections + items, created from spreadsheets ----
+router.get('/:orgId/templates', requireOrgAdmin, checklist.listOrgTemplates);
+router.post('/:orgId/templates', requireOrgAdmin, validate({ body: schemas.templateCreate }), checklist.createOrgTemplate);
+router.patch('/:orgId/templates/:templateId', requireOrgAdmin, validate({ body: schemas.templateUpdate }), checklist.updateOrgTemplate);
+router.delete('/:orgId/templates/:templateId', requireOrgAdmin, checklist.deleteOrgTemplate);
 
 // ---- Organisation files (organisation admins; separate from every project's files) ----
 router.get('/:orgId/files', requireOrgScope, files.listFiles);

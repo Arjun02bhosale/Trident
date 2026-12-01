@@ -2,7 +2,7 @@ import { forwardRef } from 'react';
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { isPast, isToday } from 'date-fns';
-import { CalendarClock, ListChecks, MoreHorizontal, Pencil, Trash2 } from 'lucide-react';
+import { CalendarClock, CheckCircle2, Circle, Eye, ListChecks, MoreHorizontal, Trash2 } from 'lucide-react';
 import { cn, formatDate } from '@/lib/utils';
 import { PRIORITY_META } from '@/lib/constants';
 import { UserAvatar } from '@/components/common/UserAvatar';
@@ -59,6 +59,27 @@ export function DueDate({ date, completed }) {
   );
 }
 
+/** Subtasks listed under a to-do (read-only here; tick them in the task's view). */
+export function SubtaskList({ subtasks = [], max = 5, className }) {
+  if (!subtasks.length) return null;
+  const shown = subtasks.slice(0, max);
+  return (
+    <ul className={cn('space-y-1', className)} aria-label="Subtasks">
+      {shown.map((s, i) => (
+        <li key={s._id || i} className="flex items-start gap-1.5 text-xs">
+          {s.done ? (
+            <CheckCircle2 className="mt-px size-3.5 shrink-0 text-status-done" aria-label="Done" />
+          ) : (
+            <Circle className="mt-px size-3.5 shrink-0 text-muted-foreground" aria-label="Not done" />
+          )}
+          <span className={cn('min-w-0 break-words', s.done ? 'text-muted-foreground line-through' : 'text-foreground/90')}>{s.title}</span>
+        </li>
+      ))}
+      {subtasks.length > max && <li className="pl-5 text-[11px] text-muted-foreground">+{subtasks.length - max} more</li>}
+    </ul>
+  );
+}
+
 /** Presentational card (also used inside the drag overlay). */
 export const TaskCardView = forwardRef(function TaskCardView(
   { task, onOpen, onDelete, dragging, overlay, className, ...props },
@@ -83,7 +104,7 @@ export const TaskCardView = forwardRef(function TaskCardView(
         <p className={cn('min-w-0 flex-1 text-sm font-medium leading-snug', task.status === 'Completed' && 'text-muted-foreground line-through decoration-muted-foreground/50')}>
           {task.title}
         </p>
-        {onDelete && (
+        {onDelete && task._canEdit !== false && (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button
@@ -99,8 +120,8 @@ export const TaskCardView = forwardRef(function TaskCardView(
             </DropdownMenuTrigger>
             <DropdownMenuContent onClick={(e) => e.stopPropagation()}>
               <DropdownMenuItem onSelect={() => onOpen(task)}>
-                <Pencil />
-                Edit task
+                <Eye />
+                Open task
               </DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuItem destructive onSelect={() => onDelete(task)}>
@@ -112,6 +133,7 @@ export const TaskCardView = forwardRef(function TaskCardView(
         )}
       </div>
       {task.description && <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">{task.description}</p>}
+      <SubtaskList subtasks={task.subtasks} className="mt-2.5 border-t pt-2" />
       <div className="mt-3 flex items-center gap-1.5">
         {task.priority && task.priority !== 'Medium' && <PriorityTag priority={task.priority} />}
         <DueDate date={task.dueDate} completed={task.status === 'Completed'} />

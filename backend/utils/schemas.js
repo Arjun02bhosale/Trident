@@ -68,8 +68,17 @@ const projectCreate = z.object({
   assignedUserIds: z.array(objectId).optional(),
   managerIds: z.array(objectId).optional(),
   projectType: z.string().trim().max(60).nullable().optional(),
-  // Final checklist (template items as reviewed / edited in the create dialog).
-  checklist: z.array(z.string().trim().min(1).max(200)).max(200).optional(),
+  // Final checklist (template items as reviewed / edited in the create dialog). Plain strings, or
+  // { title, section } for sectioned templates.
+  checklist: z
+    .array(
+      z.union([
+        z.string().trim().min(1).max(200),
+        z.object({ title: z.string().trim().min(1).max(200), section: z.string().trim().max(80).default('') }),
+      ])
+    )
+    .max(500)
+    .optional(),
   clientContact: z.string().trim().max(120).optional(),
   clientEmail: z.union([z.literal(''), z.string().trim().toLowerCase().email('Enter a valid client email')]).optional(),
   clientPhone: z.string().trim().max(40).optional(),
@@ -202,12 +211,43 @@ const eventUpdate = z
   .strict();
 
 // ---- Checklist ----
-const checklistItemCreate = z.object({ title: z.string().trim().min(1, 'Title is required').max(200) });
+const checklistItemCreate = z.object({
+  title: z.string().trim().min(1, 'Title is required').max(200),
+  section: z.string().trim().max(80).default(''),
+});
 const checklistItemUpdate = z
   .object({
     title: z.string().trim().min(1, 'Title is required').max(200).optional(),
+    section: z.string().trim().max(80).optional(),
     done: z.boolean().optional(),
     order: z.number().finite().optional(),
+  })
+  .strict();
+
+// ---- Checklist templates (organisation admins) ----
+const templateSections = z
+  .array(
+    z.object({
+      name: z.string().trim().min(1, 'Every section needs a name').max(80, 'Section names can be up to 80 characters'),
+      items: z.array(z.string().trim().min(1).max(200, 'Checklist items can be up to 200 characters')).max(200, 'Up to 200 items per section'),
+    })
+  )
+  .min(1, 'Add at least one section')
+  .max(30, 'Up to 30 sections')
+  .refine((list) => new Set(list.map((s) => s.name.toLowerCase())).size === list.length, {
+    message: 'Section names must be unique',
+  })
+  .refine((list) => list.some((s) => s.items.length), { message: 'Add at least one checklist item' });
+const templateCreate = z.object({
+  name: z.string().trim().min(1, 'Give the template a name').max(120),
+  description: z.string().trim().max(500).default(''),
+  sections: templateSections,
+});
+const templateUpdate = z
+  .object({
+    name: z.string().trim().min(1, 'Give the template a name').max(120).optional(),
+    description: z.string().trim().max(500).optional(),
+    sections: templateSections.optional(),
   })
   .strict();
 
@@ -319,6 +359,8 @@ module.exports = {
   eventUpdate,
   checklistItemCreate,
   checklistItemUpdate,
+  templateCreate,
+  templateUpdate,
   leadCreate,
   leadUpdate,
   leadNote,

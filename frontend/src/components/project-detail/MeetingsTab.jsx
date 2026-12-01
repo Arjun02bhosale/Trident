@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Calendar, Views, dateFnsLocalizer } from 'react-big-calendar';
 import { format, getDay, parse, startOfWeek } from 'date-fns';
 import { enUS } from 'date-fns/locale';
-import { CalendarPlus, CalendarX2, Pencil, Video } from 'lucide-react';
+import { CalendarPlus, CalendarX2, Eye, Video } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useDeleteMeeting, useMeetings } from '@/hooks/useMeetings';
 import { formatDate, friendlyDay } from '@/lib/utils';
@@ -43,8 +43,8 @@ function UpcomingItem({ meeting, onEdit, past = false }) {
         <div className="mt-2.5 flex items-center justify-between gap-2">
           <AvatarStack users={meeting.attendees} max={4} size="xs" />
           <div className="flex gap-1">
-            <Button variant="ghost" size="icon-sm" onClick={() => onEdit(meeting)} aria-label={`Edit ${meeting.title}`}>
-              <Pencil />
+            <Button variant="ghost" size="icon-sm" onClick={() => onEdit(meeting)} aria-label={`Open ${meeting.title}`}>
+              <Eye />
             </Button>
             {meeting.link && !past && (
               <Button variant="org" size="sm" asChild>

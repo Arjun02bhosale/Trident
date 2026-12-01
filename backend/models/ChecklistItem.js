@@ -5,6 +5,8 @@ const checklistItemSchema = new Schema(
   {
     project: { type: Schema.Types.ObjectId, ref: 'Project', required: true, index: true },
     title: { type: String, required: true, trim: true, maxlength: 200 },
+    // Checklist section from a sectioned template ("Legal", "Security"…); '' = no section.
+    section: { type: String, default: '', trim: true, maxlength: 80 },
     order: { type: Number, default: 0 },
     done: { type: Boolean, default: false },
     completedBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
